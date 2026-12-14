@@ -1,0 +1,1 @@
+"""DocuPolish Django apps namespace."""

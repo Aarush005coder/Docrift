@@ -1,0 +1,902 @@
+openapi: 3.0.3
+info:
+  title: DocuPolish API
+  version: 1.0.0
+  description: AI-powered privacy-first document transformation API.
+paths:
+  /api/account/:
+    delete:
+      operationId: account_destroy
+      description: '[V1] Permanently delete user account, documents, and stored files.'
+      tags:
+      - account
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/account/export-data/:
+    post:
+      operationId: account_export_data_create
+      description: '[V1] Download all user profile, preferences, documents, and versions
+        as ZIP.'
+      tags:
+      - account
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/assets/{asset_id}/:
+    patch:
+      operationId: assets_partial_update
+      parameters:
+      - in: path
+        name: asset_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - assets
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+    delete:
+      operationId: assets_destroy
+      parameters:
+      - in: path
+        name: asset_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - assets
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/assets/{asset_id}/file/:
+    get:
+      operationId: assets_file_retrieve
+      parameters:
+      - in: path
+        name: asset_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - assets
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/assets/{asset_id}/transform/:
+    post:
+      operationId: assets_transform_create
+      description: '[V1] Basic crop and rotate (90/180/270 deg) for UploadedAsset.'
+      parameters:
+      - in: path
+        name: asset_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - assets
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/auth/convert-guest/:
+    post:
+      operationId: auth_convert_guest_create
+      description: '[V1] Convert an active guest session into a permanent user account.'
+      tags:
+      - auth
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/auth/guest/:
+    post:
+      operationId: auth_guest_create
+      description: '[V1] Create a temporary guest account (1 doc, 24h TTL).'
+      tags:
+      - auth
+      security:
+      - cookieAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/auth/login/:
+    post:
+      operationId: auth_login_create
+      tags:
+      - auth
+      security:
+      - cookieAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/auth/logout/:
+    post:
+      operationId: auth_logout_create
+      tags:
+      - auth
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/auth/me/:
+    get:
+      operationId: auth_me_retrieve
+      tags:
+      - auth
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/auth/password-reset/:
+    post:
+      operationId: auth_password_reset_create
+      tags:
+      - auth
+      security:
+      - cookieAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/auth/register/:
+    post:
+      operationId: auth_register_create
+      tags:
+      - auth
+      security:
+      - cookieAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/documents/:
+    get:
+      operationId: documents_retrieve
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+    post:
+      operationId: documents_create
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/documents/{doc_id}/:
+    get:
+      operationId: documents_retrieve_2
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+    patch:
+      operationId: documents_partial_update
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+    delete:
+      operationId: documents_destroy
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/documents/{doc_id}/analyze/:
+    post:
+      operationId: documents_analyze_create
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/documents/{doc_id}/assets/:
+    get:
+      operationId: documents_assets_retrieve
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+    post:
+      operationId: documents_assets_create
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/documents/{doc_id}/blocks/:
+    post:
+      operationId: documents_blocks_create
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/documents/{doc_id}/blocks/{block_id}/:
+    patch:
+      operationId: documents_blocks_partial_update
+      parameters:
+      - in: path
+        name: block_id
+        schema:
+          type: string
+        required: true
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+    delete:
+      operationId: documents_blocks_destroy
+      parameters:
+      - in: path
+        name: block_id
+        schema:
+          type: string
+        required: true
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/documents/{doc_id}/blocks/{block_id}/convert/:
+    post:
+      operationId: documents_blocks_convert_create
+      description: '[V1] Convert a block between compatible visual types (table<->chart,
+        list<->flowchart).'
+      parameters:
+      - in: path
+        name: block_id
+        schema:
+          type: string
+        required: true
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/documents/{doc_id}/cancel/:
+    post:
+      operationId: documents_cancel_create
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/documents/{doc_id}/content/:
+    get:
+      operationId: documents_content_retrieve
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+    put:
+      operationId: documents_content_update
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/documents/{doc_id}/duplicate/:
+    post:
+      operationId: documents_duplicate_create
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/documents/{doc_id}/export/:
+    get:
+      operationId: documents_export_retrieve
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+    post:
+      operationId: documents_export_create
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/documents/{doc_id}/export/checklist/:
+    get:
+      operationId: documents_export_checklist_retrieve
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/documents/{doc_id}/exports/:
+    get:
+      operationId: documents_exports_retrieve
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+    post:
+      operationId: documents_exports_create
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/documents/{doc_id}/health/:
+    get:
+      operationId: documents_health_retrieve
+      description: '[V1] Rule-based document health & readability check.'
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/documents/{doc_id}/restore/:
+    post:
+      operationId: documents_restore_create
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/documents/{doc_id}/status/:
+    get:
+      operationId: documents_status_retrieve
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/documents/{doc_id}/suggestions/:
+    get:
+      operationId: documents_suggestions_retrieve
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/documents/{doc_id}/suggestions/bulk/:
+    post:
+      operationId: documents_suggestions_bulk_create
+      description: Accept or reject multiple suggestions in a single version commit
+        (single undo).
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/documents/{doc_id}/upload/:
+    post:
+      operationId: documents_upload_create
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/documents/{doc_id}/versions/:
+    get:
+      operationId: documents_versions_retrieve
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/documents/{doc_id}/versions/{version_id}/restore/:
+    post:
+      operationId: documents_versions_restore_create
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: version_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - documents
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/exports/{export_id}/download/:
+    get:
+      operationId: exports_download_retrieve
+      parameters:
+      - in: path
+        name: export_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - exports
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/exports/{export_id}/status/:
+    get:
+      operationId: exports_status_retrieve
+      parameters:
+      - in: path
+        name: export_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - exports
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/health/:
+    get:
+      operationId: health_retrieve
+      description: Return service, database, and external capability health without
+        leaking secrets.
+      tags:
+      - health
+      security:
+      - cookieAuth: []
+      - {}
+      responses:
+        '200':
+          description: No response body
+  /api/settings/ai/:
+    get:
+      operationId: settings_ai_retrieve
+      tags:
+      - settings
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+    patch:
+      operationId: settings_ai_partial_update
+      tags:
+      - settings
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/settings/preferences/:
+    get:
+      operationId: settings_preferences_retrieve
+      tags:
+      - settings
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+    patch:
+      operationId: settings_preferences_partial_update
+      tags:
+      - settings
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/settings/usage/:
+    get:
+      operationId: settings_usage_retrieve
+      tags:
+      - settings
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/suggestions/{suggestion_id}/accept/:
+    post:
+      operationId: suggestions_accept_create
+      parameters:
+      - in: path
+        name: suggestion_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - suggestions
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/suggestions/{suggestion_id}/feedback/:
+    post:
+      operationId: suggestions_feedback_create
+      parameters:
+      - in: path
+        name: suggestion_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - suggestions
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/suggestions/{suggestion_id}/regenerate/:
+    post:
+      operationId: suggestions_regenerate_create
+      parameters:
+      - in: path
+        name: suggestion_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - suggestions
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/suggestions/{suggestion_id}/reject/:
+    post:
+      operationId: suggestions_reject_create
+      parameters:
+      - in: path
+        name: suggestion_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - suggestions
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/templates/:
+    get:
+      operationId: templates_retrieve
+      tags:
+      - templates
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+    post:
+      operationId: templates_create
+      tags:
+      - templates
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/templates/{template_id}/:
+    delete:
+      operationId: templates_destroy
+      parameters:
+      - in: path
+        name: template_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - templates
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/themes/:
+    get:
+      operationId: themes_retrieve
+      tags:
+      - themes
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/visuals/{visual_id}/preview/:
+    get:
+      operationId: visuals_preview_retrieve
+      parameters:
+      - in: path
+        name: visual_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - visuals
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: sessionid

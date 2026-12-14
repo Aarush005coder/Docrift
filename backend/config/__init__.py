@@ -1,0 +1,1 @@
+"""DocuPolish Django project package."""
