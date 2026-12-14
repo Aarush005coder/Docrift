@@ -1,0 +1,1085 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DocuPolish — Document Editor</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#166534',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#92400E',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#3525CD',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#4F46E5',
+        'light-on-primary-container': '#DAD7FF',
+        'light-secondary': '#58579B',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#B6B4FF',
+        'light-on-secondary-container': '#454386',
+        'light-tertiary': '#7E3000',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#A44100',
+        'light-on-tertiary-container': '#FFD2BE',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FCF8FF',
+        'light-on-background': '#1B1B24',
+        'light-surface': '#FCF8FF',
+        'light-surface-dim': '#DCD8E5',
+        'light-surface-bright': '#FCF8FF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F5F2FF',
+        'light-surface-container': '#F0ECF9',
+        'light-surface-container-high': '#EAE6F4',
+        'light-surface-container-highest': '#E4E1EE',
+        'light-on-surface': '#1B1B24',
+        'light-surface-variant': '#E3E0F4',
+        'light-on-surface-variant': '#464555',
+        'light-outline': '#777587',
+        'light-outline-variant': '#C7C4D8',
+        'light-inverse-surface': '#302F39',
+        'light-inverse-on-surface': '#F3EFFC',
+        'light-inverse-primary': '#C3C0FF',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#C3C0FF',
+        'dark-on-primary': '#1D00A5',
+        'dark-primary-container': '#4F46E5',
+        'dark-on-primary-container': '#DAD7FF',
+        'dark-secondary': '#C3C0FF',
+        'dark-on-secondary': '#2A276A',
+        'dark-secondary-container': '#413F82',
+        'dark-on-secondary-container': '#B0AEF9',
+        'dark-tertiary': '#FFB695',
+        'dark-on-tertiary': '#571F00',
+        'dark-tertiary-container': '#A44100',
+        'dark-on-tertiary-container': '#FFD2BE',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#13121B',
+        'dark-on-background': '#E4E1EE',
+        'dark-surface': '#13121B',
+        'dark-surface-dim': '#13121B',
+        'dark-surface-bright': '#393842',
+        'dark-surface-container-lowest': '#0E0D16',
+        'dark-surface-container-low': '#1B1B24',
+        'dark-surface-container': '#1F1F28',
+        'dark-surface-container-high': '#2A2933',
+        'dark-surface-container-highest': '#35343E',
+        'dark-on-surface': '#E4E1EE',
+        'dark-surface-variant': '#464555',
+        'dark-on-surface-variant': '#C7C4D8',
+        'dark-outline': '#918FA1',
+        'dark-outline-variant': '#464555',
+        'dark-inverse-surface': '#E4E1EE',
+        'dark-inverse-on-surface': '#302F39',
+        'dark-inverse-primary': '#4D44E3',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Mulish"', 'sans-serif'],
+        'headline': ['"Mulish"', 'sans-serif'],
+        'title': ['"Radio Canada Big"', 'sans-serif'],
+        'body': ['"Radio Canada Big"', 'sans-serif'],
+        'label': ['"Radio Canada Big"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['30px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg-mobile': ['24px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '32px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Mulish:wght@500;600;700&amp;family=Radio+Canada+Big:wght@400;500;600&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; } [hidden] { display: none !important; }</style>
+</head>
+<body class="bg-light-surface-container-low text-light-on-surface font-body min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Editor Top Toolbar -->
+  <header class="w-full border-b border-light-outline-variant bg-light-surface-container-lowest sticky top-0 z-20">
+    <div class="w-full px-gutter-md h-[56px] flex items-center justify-between gap-gutter-md">
+
+      <!-- Left: Back + Document Title -->
+      <div class="flex items-center gap-gutter-md">
+        <a href="../home-upload-desktop/HomeUploadDesktop.html" aria-label="Back to upload" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md">Upload</span>
+        </a>
+        <span class="h-[20px] w-[1px] bg-light-outline-variant" aria-hidden="true"></span>
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">description</span>
+          <span id="editor-doc-title" data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface">Q3_Operations_Report.docx</span>
+          <span id="editor-save-badge" data-component-id="badge-status" data-component-type="badge" data-component-variant="status" role="status" class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-primary font-label text-label-md">
+            <span data-design-text-token="label-md">Saved</span>
+          </span>
+        </div>
+      </div>
+
+      <!-- Center: Undo/Redo + Quick Insert -->
+      <div class="flex items-center gap-gutter-xs">
+        <button id="btn-undo" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" disabled aria-label="Undo last change" class="inline-flex items-center justify-center w-9 h-9 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface transition-colors duration-state-change opacity-40 pointer-events-none">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">undo</span>
+        </button>
+        <button id="btn-redo" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" disabled aria-label="Redo last change" class="inline-flex items-center justify-center w-9 h-9 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface transition-colors duration-state-change opacity-40 pointer-events-none">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">redo</span>
+        </button>
+
+        <span class="h-[20px] w-[1px] bg-light-outline-variant mx-gutter-xs" aria-hidden="true"></span>
+
+        <button id="btn-top-add-image" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">add_photo_alternate</span>
+          <span data-design-text-token="label-md">Add Image</span>
+        </button>
+        <button id="btn-top-add-chart" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">bar_chart</span>
+          <span data-design-text-token="label-md">Add Chart</span>
+        </button>
+        <button id="btn-top-add-table" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">table_chart</span>
+          <span data-design-text-token="label-md">Add Table</span>
+        </button>
+        <button id="btn-top-add-flowchart" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">account_tree</span>
+          <span data-design-text-token="label-md">Add Flowchart</span>
+        </button>
+      </div>
+
+      <!-- Right: Primary Export -->
+      <div class="flex items-center gap-gutter-sm">
+        <button id="btn-export-doc" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-xs min-h-[36px] rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">download</span>
+          <span data-design-text-token="label-lg">Export Document</span>
+        </button>
+      </div>
+
+    </div>
+  </header>
+
+  <!-- Three-Column Editor Layout -->
+  <div class="flex-1 grid grid-cols-[240px_1fr_320px] min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- LEFT SIDEBAR: Outline & Page Navigation -->
+    <aside aria-label="Document outline and pages" class="bg-light-surface-container-lowest border-r border-light-outline-variant p-gutter-md flex flex-col justify-between gap-gutter-lg min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col gap-gutter-lg">
+        <!-- Outline -->
+        <div class="flex flex-col gap-gutter-sm">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant px-gutter-sm">Document Outline</span>
+          <nav id="outline-nav" aria-label="Sections and headings" class="flex flex-col gap-gutter-xs">
+            <a href="#sec-1" data-page="1" class="px-gutter-sm py-gutter-xs rounded text-light-on-surface-variant hover:bg-light-surface-container-low font-body text-body-sm">1. Executive Summary</a>
+            <a href="#sec-2" data-page="2" class="px-gutter-sm py-gutter-xs rounded bg-light-surface-container-low text-light-primary font-label text-label-md">2. Supply Chain Emissions</a>
+            <a href="#sec-2-1" data-page="2" class="pl-gutter-lg pr-gutter-sm py-gutter-xs rounded text-light-on-surface-variant hover:bg-light-surface-container-low font-body text-body-sm">2.1 Facility Energy Mix</a>
+            <a href="#sec-3" data-page="3" class="px-gutter-sm py-gutter-xs rounded text-light-on-surface-variant hover:bg-light-surface-container-low font-body text-body-sm">3. Fleet Electrification</a>
+            <a href="#sec-4" data-page="4" class="px-gutter-sm py-gutter-xs rounded text-light-on-surface-variant hover:bg-light-surface-container-low font-body text-body-sm">4. Q4 Rollout Plan</a>
+          </nav>
+        </div>
+
+        <!-- Page Navigation -->
+        <div class="flex flex-col gap-gutter-sm pt-gutter-md border-t border-light-outline-variant">
+          <div class="flex items-center justify-between px-gutter-sm">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Pages</span>
+            <span id="page-counter-label" data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant tabular-nums">2 / 4</span>
+          </div>
+          <div id="page-thumbs" class="grid grid-cols-2 gap-gutter-sm px-gutter-sm">
+            <button type="button" data-page-btn="1" data-target="sec-1" class="p-gutter-xs rounded border border-light-outline-variant bg-light-surface flex flex-col items-center gap-gutter-xs hover:border-light-primary">
+              <div class="w-full h-[56px] bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-gutter-xs flex flex-col gap-gutter-xs">
+                <div class="h-[4px] w-3/4 bg-light-outline-variant rounded-full"></div>
+                <div class="h-1 w-full bg-light-surface-container rounded-full"></div>
+                <div class="h-1 w-2/3 bg-light-surface-container rounded-full"></div>
+              </div>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Page 1</span>
+            </button>
+            <button type="button" data-page-btn="2" data-target="sec-2" aria-current="page" class="p-gutter-xs rounded border-2 border-light-primary bg-light-surface-container-low flex flex-col items-center gap-gutter-xs">
+              <div class="w-full h-[56px] bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-gutter-xs flex flex-col gap-gutter-xs">
+                <div class="h-[4px] w-2/3 bg-light-primary rounded-full"></div>
+                <div class="h-4 w-full bg-light-surface-container rounded-sm"></div>
+                <div class="h-1 w-full bg-light-surface-container rounded-full"></div>
+              </div>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary tabular-nums">Page 2</span>
+            </button>
+            <button type="button" data-page-btn="3" data-target="sec-3" class="p-gutter-xs rounded border border-light-outline-variant bg-light-surface flex flex-col items-center gap-gutter-xs hover:border-light-primary">
+              <div class="w-full h-[56px] bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-gutter-xs flex flex-col gap-gutter-xs">
+                <div class="h-[4px] w-1/2 bg-light-outline-variant rounded-full"></div>
+                <div class="h-[16px] w-full bg-light-surface-container rounded-sm"></div>
+                <div class="h-1 w-3/4 bg-light-surface-container rounded-full"></div>
+              </div>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Page 3</span>
+            </button>
+            <button type="button" data-page-btn="4" data-target="sec-4" class="p-gutter-xs rounded border border-light-outline-variant bg-light-surface flex flex-col items-center gap-gutter-xs hover:border-light-primary">
+              <div class="w-full h-[56px] bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-gutter-xs flex flex-col gap-gutter-xs">
+                <div class="h-[4px] w-3/5 bg-light-outline-variant rounded-full"></div>
+                <div class="h-1 w-full bg-light-surface-container rounded-full"></div>
+                <div class="h-1 w-5/6 bg-light-surface-container rounded-full"></div>
+              </div>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Page 4</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Zoom Indicator -->
+      <div class="pt-gutter-sm border-t border-light-outline-variant flex items-center justify-between px-gutter-sm">
+        <span id="sidebar-style-label" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Style: Professional</span>
+        <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface tabular-nums">100%</span>
+      </div>
+    </aside>
+
+    <!-- CENTER: Realistic Document Page Preview -->
+    <main class="p-gutter-xl flex flex-col items-center gap-gutter-lg overflow-y-auto">
+
+      <!-- Paper Sheet -->
+      <article id="doc-paper" aria-label="Document page preview" class="w-full max-w-[660px] bg-light-surface-container-lowest border border-light-outline-variant rounded-sm shadow-[0_4px_24px_rgba(27,27,36,0.06)] px-[56px] py-[48px] flex flex-col gap-gutter-lg">
+
+        <!-- Running Header -->
+        <div class="flex items-center justify-between pb-gutter-sm border-b border-light-outline-variant">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Northstar Logistics · Q3 Sustainability &amp; Operations Report</span>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">2026</span>
+        </div>
+
+        <!-- Section 1 -->
+        <section id="sec-1" class="flex flex-col gap-gutter-sm">
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">1. Executive Summary</h2>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface text-pretty">Northstar Logistics completed solar retrofits across two regional hubs and expanded electric last-mile delivery routes by 24% during Q3 2026, lowering per-shipment emissions while maintaining 99.2% on-time performance.</p>
+        </section>
+
+        <!-- Section 2 -->
+        <section id="sec-2" class="flex flex-col gap-gutter-sm">
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">2. Supply Chain Emissions</h2>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface text-pretty">Regional fulfillment centers reduced grid electricity draw by 18.4% during Q3 following rooftop solar commissioning in Denver and Portland. Combined facility throughput rose 11% over the same period without adding peak-hour diesel backup.</p>
+        </section>
+
+        <!-- Embedded Image (Selected state with visual controls) -->
+        <figure id="visual-img-1" data-visual-block="image" data-visual-title="Portland Hub Solar Image" data-selected="true" class="relative border-2 border-light-primary rounded-md p-gutter-xs bg-light-surface-container-lowest flex flex-col gap-gutter-xs cursor-pointer">
+          <div data-visual-toolbar class="flex items-center justify-between gap-gutter-sm px-gutter-sm py-gutter-xs bg-light-surface-container-low rounded-sm">
+            <span data-visual-meta data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Selected Image · 100% width</span>
+            <div class="flex items-center gap-gutter-xs">
+              <button type="button" data-action="replace" class="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md">Replace</button>
+              <button type="button" data-action="resize" class="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md">Resize</button>
+              <button type="button" data-action="move-up" class="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md">Move Above</button>
+              <button type="button" data-action="move-down" class="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md">Move Below</button>
+              <button type="button" data-action="remove" aria-label="Remove image" class="p-gutter-xs rounded text-light-error hover:bg-light-error-container">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span>
+              </button>
+            </div>
+          </div>
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrDdjwMI8SQ2JMB0UKLpxW6enwMX1rqeGx9C3WICvF4YwbD2Mc4RhHQxdBRePsmDFl5D2oRQI4FUNv2dJlGR0KJLvsURLFGCZhIO1S13yUNHLI86BySFOTwo1j9Cj73WxediBo3l7gOMb32q63gRTTfKxBqbBkGXiV-qlz3kgRjhNOi5lu1cYF6VwDIebzL4-OlDHygi1-7Kda5hjgeOpl2u13xJqf0K8-CG6ngP4hpBvHLCm7GBhmCu8DCmEmKDG9grKQ" alt="Modern solar-lit Northstar Logistics fulfillment facility interior" class="w-full h-[200px] object-cover rounded-sm">
+          <figcaption data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant bg-light-surface-container-lowest px-gutter-xs pb-gutter-xs">Figure 2.1 — Portland regional hub after skylight and LED retrofit.</figcaption>
+        </figure>
+
+        <!-- Embedded Chart -->
+        <section id="sec-2-1" data-visual-block="chart" data-visual-title="Facility Energy Mix Chart" class="flex flex-col gap-gutter-sm rounded-md p-gutter-xs border border-transparent cursor-pointer">
+          <div data-visual-toolbar hidden class="flex items-center justify-between gap-gutter-sm px-gutter-sm py-gutter-xs bg-light-surface-container-low rounded-sm">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Selected Chart · Facility Energy Mix</span>
+            <div class="flex items-center gap-gutter-xs">
+              <button type="button" data-action="move-up" class="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md">Move Above</button>
+              <button type="button" data-action="move-down" class="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md">Move Below</button>
+              <button type="button" data-action="remove" aria-label="Remove chart" class="p-gutter-xs rounded text-light-error hover:bg-light-error-container">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span>
+              </button>
+            </div>
+          </div>
+          <h3 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface">2.1 Facility Energy Mix (MWh)</h3>
+          <div class="border border-light-outline-variant rounded-md p-gutter-md bg-light-surface flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between">
+              <span data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface">Quarterly Grid vs. Solar Generation</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Q1 – Q3 2026</span>
+            </div>
+            <!-- Clean Bar Chart -->
+            <div class="grid grid-cols-3 gap-gutter-md pt-gutter-sm items-end h-[120px]">
+              <div class="flex flex-col items-center gap-gutter-xs h-full justify-end">
+                <div class="w-full flex items-end justify-center gap-gutter-xs h-[84px]">
+                  <div class="w-[24px] h-[76px] bg-light-outline-variant rounded-t-sm"></div>
+                  <div data-accent-bar class="w-[24px] h-8 bg-light-primary rounded-t-sm"></div>
+                </div>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Q1 (410 MWh)</span>
+              </div>
+              <div class="flex flex-col items-center gap-gutter-xs h-full justify-end">
+                <div class="w-full flex items-end justify-center gap-gutter-xs h-[84px]">
+                  <div class="w-[24px] h-[64px] bg-light-outline-variant rounded-t-sm"></div>
+                  <div data-accent-bar class="w-[24px] h-[52px] bg-light-primary rounded-t-sm"></div>
+                </div>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Q2 (385 MWh)</span>
+              </div>
+              <div class="flex flex-col items-center gap-gutter-xs h-full justify-end">
+                <div class="w-full flex items-end justify-center gap-gutter-xs h-[84px]">
+                  <div class="w-[24px] h-[48px] bg-light-outline-variant rounded-t-sm"></div>
+                  <div data-accent-bar class="w-[24px] h-[72px] bg-light-primary rounded-t-sm"></div>
+                </div>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Q3 (334 MWh)</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Embedded Table -->
+        <section id="visual-table-1" data-visual-block="table" data-visual-title="Regional Hub Efficiency Table" class="flex flex-col gap-gutter-sm rounded-md p-gutter-xs border border-transparent cursor-pointer">
+          <div data-visual-toolbar hidden class="flex items-center justify-between gap-gutter-sm px-gutter-sm py-gutter-xs bg-light-surface-container-low rounded-sm">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Selected Table · Regional Hub Efficiency</span>
+            <div class="flex items-center gap-gutter-xs">
+              <button type="button" data-action="move-up" class="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md">Move Above</button>
+              <button type="button" data-action="move-down" class="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md">Move Below</button>
+              <button type="button" data-action="remove" aria-label="Remove table" class="p-gutter-xs rounded text-light-error hover:bg-light-error-container">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span>
+              </button>
+            </div>
+          </div>
+          <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface">Regional Hub Efficiency Summary</h3>
+          <div class="border border-light-outline-variant rounded overflow-hidden">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-light-surface-container-low border-b border-light-outline-variant">
+                <tr>
+                  <th class="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface">Facility</th>
+                  <th class="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface">Solar Share</th>
+                  <th class="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface">kWh / Pallet</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-light-outline-variant">
+                <tr>
+                  <td class="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface">Portland Hub</td>
+                  <td class="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface tabular-nums">62%</td>
+                  <td class="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface tabular-nums">1.42</td>
+                </tr>
+                <tr>
+                  <td class="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface">Denver Hub</td>
+                  <td class="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface tabular-nums">54%</td>
+                  <td class="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface tabular-nums">1.58</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Embedded Flowchart -->
+        <section id="visual-flow-1" data-visual-block="flowchart" data-visual-title="Automated Dispatch Flowchart" class="flex flex-col gap-gutter-sm rounded-md p-gutter-xs border border-transparent cursor-pointer">
+          <div data-visual-toolbar hidden class="flex items-center justify-between gap-gutter-sm px-gutter-sm py-gutter-xs bg-light-surface-container-low rounded-sm">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Selected Flowchart · Dispatch Workflow</span>
+            <div class="flex items-center gap-gutter-xs">
+              <button type="button" data-action="move-up" class="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md">Move Above</button>
+              <button type="button" data-action="move-down" class="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md">Move Below</button>
+              <button type="button" data-action="remove" aria-label="Remove flowchart" class="p-gutter-xs rounded text-light-error hover:bg-light-error-container">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span>
+              </button>
+            </div>
+          </div>
+          <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface">Automated Dispatch Workflow</h3>
+          <div class="border border-light-outline-variant rounded-md p-gutter-md bg-light-surface grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-gutter-sm">
+            <div class="p-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-center">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">1. Route Audit</span>
+            </div>
+            <span class="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">arrow_forward</span>
+            <div class="p-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-center">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">2. EV Assignment</span>
+            </div>
+            <span class="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">arrow_forward</span>
+            <div class="p-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-center">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">3. Carbon Ledger</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Section 3 -->
+        <section id="sec-3" class="flex flex-col gap-gutter-sm">
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">3. Fleet Electrification</h2>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface text-pretty">Urban delivery vans averaged 168 miles per charge across 42 routes, outperforming baseline range projections by 9% even with summer climate-control loads.</p>
+        </section>
+
+        <!-- Section 4 -->
+        <section id="sec-4" class="flex flex-col gap-gutter-sm">
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">4. Q4 Rollout Plan</h2>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface text-pretty">In October, charger commissioning completes in Seattle; November transitions 18 regional vans to overnight off-peak charging; December publishes the audited annual carbon ledger.</p>
+        </section>
+
+        <!-- Page Number Footer -->
+        <footer class="pt-gutter-md border-t border-light-outline-variant flex items-center justify-between">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Confidential — Internal Review</span>
+          <span id="paper-page-footer" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Page 2 of 4</span>
+        </footer>
+
+      </article>
+
+    </main>
+
+    <!-- RIGHT SIDEBAR: Suggested Visuals, Images & Design Settings -->
+    <aside aria-label="Visual suggestions and design settings" class="bg-light-surface-container-lowest border-l border-light-outline-variant p-gutter-md flex flex-col gap-gutter-lg min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+      <!-- Inspector Tabs -->
+      <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal" class="flex flex-col gap-gutter-md">
+        <div role="tablist" aria-label="Inspector sections" class="grid grid-cols-3 bg-light-surface-container p-gutter-xs rounded border border-light-outline-variant">
+          <button role="tab" id="tab-visuals" aria-selected="true" aria-controls="panel-visuals" tabindex="0" class="px-gutter-sm py-gutter-xs rounded-sm bg-light-surface-container-lowest text-light-on-surface font-label text-label-md transition-colors duration-state-change">
+            <span data-design-text-token="label-md">Visuals</span>
+          </button>
+          <button role="tab" id="tab-images" aria-selected="false" aria-controls="panel-images" tabindex="-1" class="px-gutter-sm py-gutter-xs rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change">
+            <span data-design-text-token="label-md">Images</span>
+          </button>
+          <button role="tab" id="tab-design" aria-selected="false" aria-controls="panel-design" tabindex="-1" class="px-gutter-sm py-gutter-xs rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change">
+            <span data-design-text-token="label-md">Design</span>
+          </button>
+        </div>
+
+        <!-- Panel: Suggested Visuals -->
+        <div role="tabpanel" id="panel-visuals" aria-labelledby="tab-visuals" tabindex="0" class="flex flex-col gap-gutter-md">
+
+          <div class="flex items-center justify-between">
+            <span data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface">Suggested Visuals</span>
+            <span id="suggestions-count-badge" data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" role="status" class="inline-flex items-center justify-center px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-high text-light-on-surface font-label text-label-md tabular-nums">
+              <span data-design-text-token="label-md">2</span>
+            </span>
+          </div>
+
+          <div id="suggestions-list" class="flex flex-col gap-gutter-md">
+            <!-- Suggestion Card 1: Chart -->
+            <article data-suggestion-card="chart-ev" data-target-section="sec-3" data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-xs cursor-pointer transition-colors duration-state-change">
+              <header class="flex flex-col gap-gutter-xs">
+                <div class="flex items-center justify-between gap-gutter-xs">
+                  <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface">EV Range Comparison Chart</h3>
+                  <span class="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">bar_chart</span>
+                </div>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary">Place below: 3. Fleet Electrification</p>
+              </header>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Turns four vehicle range figures into a scannable horizontal bar chart.</p>
+              <footer class="flex items-center gap-gutter-sm pt-gutter-xs">
+                <button type="button" data-suggest-action="add" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors duration-state-change">
+                  <span data-design-text-token="label-md">Add Chart</span>
+                </button>
+                <button type="button" data-suggest-action="dismiss" class="inline-flex items-center justify-center px-gutter-sm py-gutter-xs rounded text-light-on-surface-variant font-label text-label-md hover:bg-light-surface-container-low">
+                  <span data-design-text-token="label-md">Dismiss</span>
+                </button>
+              </footer>
+            </article>
+
+            <!-- Suggestion Card 2: Flowchart -->
+            <article data-suggestion-card="flow-q4" data-target-section="sec-4" data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-xs cursor-pointer transition-colors duration-state-change">
+              <header class="flex flex-col gap-gutter-xs">
+                <div class="flex items-center justify-between gap-gutter-xs">
+                  <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface">Q4 Rollout Timeline</h3>
+                  <span class="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">account_tree</span>
+                </div>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary">Place above: 4. Q4 Rollout Plan</p>
+              </header>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Visualizes the three monthly milestones described in paragraph one.</p>
+              <footer class="flex items-center gap-gutter-sm pt-gutter-xs">
+                <button type="button" data-suggest-action="add" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors duration-state-change">
+                  <span data-design-text-token="label-md">Add Flowchart</span>
+                </button>
+                <button type="button" data-suggest-action="dismiss" class="inline-flex items-center justify-center px-gutter-sm py-gutter-xs rounded text-light-on-surface-variant font-label text-label-md hover:bg-light-surface-container-low">
+                  <span data-design-text-token="label-md">Dismiss</span>
+                </button>
+              </footer>
+            </article>
+          </div>
+
+          <p id="suggestions-empty" hidden data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant p-gutter-md rounded border border-light-outline-variant bg-light-surface text-center">All visual suggestions reviewed.</p>
+
+        </div>
+
+        <!-- Panel: Uploaded Images -->
+        <div role="tabpanel" id="panel-images" aria-labelledby="tab-images" tabindex="0" hidden class="flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between">
+            <span data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface">Uploaded Images</span>
+            <a href="../image-management-desktop/ImageManagementDesktop.html" data-design-text-token="label-md" class="font-label text-label-md text-light-primary hover:underline">Manage All</a>
+          </div>
+
+          <div class="flex flex-col gap-gutter-sm">
+            <div class="border border-light-outline-variant rounded-md p-gutter-sm flex items-center gap-gutter-sm bg-light-surface-container-lowest">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrDdjwMI8SQ2JMB0UKLpxW6enwMX1rqeGx9C3WICvF4YwbD2Mc4RhHQxdBRePsmDFl5D2oRQI4FUNv2dJlGR0KJLvsURLFGCZhIO1S13yUNHLI86BySFOTwo1j9Cj73WxediBo3l7gOMb32q63gRTTfKxBqbBkGXiV-qlz3kgRjhNOi5lu1cYF6VwDIebzL4-OlDHygi1-7Kda5hjgeOpl2u13xJqf0K8-CG6ngP4hpBvHLCm7GBhmCu8DCmEmKDG9grKQ" alt="Portland hub" class="w-12 h-12 rounded-sm object-cover shrink-0">
+              <div class="flex-1 min-w-0">
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface truncate">portland_hub_solar.jpg</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Section 2</p>
+              </div>
+              <button type="button" data-insert-img="../../images/doc_supply_chain_facility.jpg" data-insert-caption="Figure 2.1 — Portland regional hub after skylight and LED retrofit." class="px-gutter-sm py-gutter-xs rounded border border-light-outline-variant font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low">Insert</button>
+            </div>
+
+            <div class="border border-light-outline-variant rounded-md p-gutter-sm flex items-center gap-gutter-sm bg-light-surface-container-lowest">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrA9zT4zTOdJyjiBkCQ4Hln8uHiA-TMF8Ji3W2w220qWL-dQmJCGn3xeiSkPieVZodhF8d3y_5UgtgbeW1NquGVA2wY6Jz_YPwTL0az2Fj9B_i5XfwcMLQZhNkZKHKWqd3CrB8pfYOmoNvlCnIBrue5KaI7GSEKW_GdDMfI5fWPWfJx7L624ENS-KR3tngLM4P_U5BRG49Wo-5ZP4NSyPmCajNE1ygRu1R6a3kECkkX31J5yKsvZfXBIiZrunbrojQs" alt="Operations team" class="w-12 h-12 rounded-sm object-cover shrink-0">
+              <div class="flex-1 min-w-0">
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface truncate">ops_leadership_review.jpg</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary">Suggested: Sec 1</p>
+              </div>
+              <button type="button" data-insert-img="../../images/doc_team_collaboration.jpg" data-insert-caption="Figure 1.1 — Operations leadership reviewing Q3 milestones." class="px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container">Insert</button>
+            </div>
+
+            <div class="border border-light-outline-variant rounded-md p-gutter-sm flex items-center gap-gutter-sm bg-light-surface-container-lowest">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBsIYGHVWaZ0Eh2FdFUgyadmIJHDLP1neth6Y6o3q6aXi9G36HYgTBGYoaZQ8kuppECrQdMlA19asBGxKbsDpZbBxvrNk-HpiAxU1Ki46epK_CR7wtg-oUumPJKbw1rbnl0m8Hu6wGVUQIyROnJAYQKkLi4Afu0hlHyW7UAfQvtgezp6DScTvsoCuueDavLWxJZlYNXRwcjbCCMDdO1_HwAzcNfbAsAxE2QbPJAxCNI3va6K1KUlS9KTQ" alt="Rollout brief" class="w-12 h-12 rounded-sm object-cover shrink-0">
+              <div class="flex-1 min-w-0">
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface truncate">q4_rollout_brief.jpg</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary">Suggested: Sec 4</p>
+              </div>
+              <button type="button" data-insert-img="../../images/doc_desk_flatlay.jpg" data-insert-caption="Figure 4.1 — Q4 fleet rollout planning brief." class="px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container">Insert</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel: Properties & Design Settings -->
+        <div role="tabpanel" id="panel-design" aria-labelledby="tab-design" tabindex="0" hidden class="flex flex-col gap-gutter-md">
+
+          <!-- Selected Visual Properties -->
+          <div id="props-panel" class="flex flex-col gap-gutter-md">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <span data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface">Selected Visual</span>
+              <span id="selected-visual-name" data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary truncate">Portland Hub Solar Image</span>
+            </div>
+
+            <div id="props-image-width" class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Image Width</span>
+              <div id="width-buttons" class="grid grid-cols-3 gap-gutter-xs">
+                <button type="button" data-width="50" class="py-gutter-xs rounded border border-light-outline-variant font-label text-label-md text-light-on-surface-variant hover:border-light-primary">50%</button>
+                <button type="button" data-width="75" class="py-gutter-xs rounded border border-light-outline-variant font-label text-label-md text-light-on-surface-variant hover:border-light-primary">75%</button>
+                <button type="button" data-width="100" class="py-gutter-xs rounded border-2 border-light-primary bg-light-surface-container-low font-label text-label-md text-light-primary">100%</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-gutter-xs">
+              <button id="prop-move-up" type="button" class="inline-flex items-center justify-center gap-gutter-xs py-gutter-xs px-gutter-sm rounded border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-low">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_upward</span>
+                <span data-design-text-token="label-md">Move Above</span>
+              </button>
+              <button id="prop-move-down" type="button" class="inline-flex items-center justify-center gap-gutter-xs py-gutter-xs px-gutter-sm rounded border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-low">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_downward</span>
+                <span data-design-text-token="label-md">Move Below</span>
+              </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-gutter-xs">
+              <button id="prop-replace" type="button" class="inline-flex items-center justify-center gap-gutter-xs py-gutter-xs px-gutter-sm rounded border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-low">
+                <span data-design-text-token="label-md">Replace Image</span>
+              </button>
+              <button id="prop-remove" type="button" class="inline-flex items-center justify-center gap-gutter-xs py-gutter-xs px-gutter-sm rounded border border-light-outline-variant text-light-error font-label text-label-md hover:bg-light-error-container">
+                <span data-design-text-token="label-md">Remove</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Quick Design Settings (Style & Accent Color) -->
+          <div class="pt-gutter-md border-t border-light-outline-variant flex flex-col gap-gutter-sm">
+            <span data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface">Design Settings</span>
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Document Style</span>
+              <select id="doc-style-select" aria-label="Document style" class="rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-md py-gutter-xs px-gutter-sm">
+                <option value="Professional" selected>Professional</option>
+                <option value="Academic">Academic</option>
+                <option value="Minimal">Minimal</option>
+                <option value="Creative">Creative</option>
+              </select>
+            </div>
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Accent Color</span>
+              <div id="accent-swatches" class="flex items-center gap-gutter-xs">
+                <button type="button" data-accent="#3525CD" aria-label="Indigo accent" class="w-[20px] h-[20px] rounded-full bg-light-primary ring-2 ring-offset-2 ring-light-primary"></button>
+                <button type="button" data-accent="#58579B" aria-label="Slate accent" class="w-[20px] h-[20px] rounded-full bg-light-secondary"></button>
+                <button type="button" data-accent="#302F39" aria-label="Charcoal accent" class="w-[20px] h-[20px] rounded-full bg-light-inverse-surface"></button>
+                <button type="button" data-accent="#166534" aria-label="Forest accent" class="w-[20px] h-[20px] rounded-full bg-success"></button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+    </aside>
+
+  </div>
+
+  <script data-stitch-original-script="05dd4da0ac564097===../../images/doc_supply_chain_facility.jpg|||edd678b55dbe441b===../../images/doc_team_collaboration.jpg|||d7b9687a26fb7b62===../../images/doc_desk_flatlay.jpg">
+    (function () {
+      var paper = document.getElementById('doc-paper');
+      var outlineLinks = document.querySelectorAll('#outline-nav a');
+      var pageBtns = document.querySelectorAll('#page-thumbs button[data-page-btn]');
+      var pageCounterLabel = document.getElementById('page-counter-label');
+      var paperPageFooter = document.getElementById('paper-page-footer');
+      var sidebarStyleLabel = document.getElementById('sidebar-style-label');
+      var styleSelect = document.getElementById('doc-style-select');
+      var accentSwatches = document.querySelectorAll('#accent-swatches button');
+      var saveBadgeSpan = document.querySelector('#editor-save-badge span');
+      var btnUndo = document.getElementById('btn-undo');
+      var btnRedo = document.getElementById('btn-redo');
+      var suggestionsList = document.getElementById('suggestions-list');
+      var suggestionsCountBadge = document.querySelector('#suggestions-count-badge span');
+      var suggestionsEmpty = document.getElementById('suggestions-empty');
+      var selectedVisualNameEl = document.getElementById('selected-visual-name');
+      var propsImageWidth = document.getElementById('props-image-width');
+      var widthButtons = document.querySelectorAll('#width-buttons button');
+
+      var currentAccent = '#3525CD';
+      var currentStyle = 'Professional';
+      var undoStack = [];
+      var redoStack = [];
+      var imageCycle = [
+        { src: 'https://lh3.googleusercontent.com/aida/ALJJyrDdjwMI8SQ2JMB0UKLpxW6enwMX1rqeGx9C3WICvF4YwbD2Mc4RhHQxdBRePsmDFl5D2oRQI4FUNv2dJlGR0KJLvsURLFGCZhIO1S13yUNHLI86BySFOTwo1j9Cj73WxediBo3l7gOMb32q63gRTTfKxBqbBkGXiV-qlz3kgRjhNOi5lu1cYF6VwDIebzL4-OlDHygi1-7Kda5hjgeOpl2u13xJqf0K8-CG6ngP4hpBvHLCm7GBhmCu8DCmEmKDG9grKQ', caption: 'Figure 2.1 — Portland regional hub after skylight and LED retrofit.' },
+        { src: 'https://lh3.googleusercontent.com/aida/ALJJyrA9zT4zTOdJyjiBkCQ4Hln8uHiA-TMF8Ji3W2w220qWL-dQmJCGn3xeiSkPieVZodhF8d3y_5UgtgbeW1NquGVA2wY6Jz_YPwTL0az2Fj9B_i5XfwcMLQZhNkZKHKWqd3CrB8pfYOmoNvlCnIBrue5KaI7GSEKW_GdDMfI5fWPWfJx7L624ENS-KR3tngLM4P_U5BRG49Wo-5ZP4NSyPmCajNE1ygRu1R6a3kECkkX31J5yKsvZfXBIiZrunbrojQs', caption: 'Figure 2.1 — Operations leadership reviewing Q3 milestones.' },
+        { src: 'https://lh3.googleusercontent.com/aida/ALJJyrBsIYGHVWaZ0Eh2FdFUgyadmIJHDLP1neth6Y6o3q6aXi9G36HYgTBGYoaZQ8kuppECrQdMlA19asBGxKbsDpZbBxvrNk-HpiAxU1Ki46epK_CR7wtg-oUumPJKbw1rbnl0m8Hu6wGVUQIyROnJAYQKkLi4Afu0hlHyW7UAfQvtgezp6DScTvsoCuueDavLWxJZlYNXRwcjbCCMDdO1_HwAzcNfbAsAxE2QbPJAxCNI3va6K1KUlS9KTQ', caption: 'Figure 2.1 — Q4 fleet rollout planning brief.' }
+      ];
+
+      // Restore style/title from Upload if set
+      try {
+        var savedStyle = sessionStorage.getItem('docupolish_style');
+        var savedFile = sessionStorage.getItem('docupolish_file');
+        if (savedStyle && styleSelect) {
+          styleSelect.value = savedStyle;
+          applyDocStyle(savedStyle, false);
+        }
+        if (savedFile) {
+          var titleEl = document.getElementById('editor-doc-title');
+          if (titleEl) titleEl.textContent = savedFile;
+        }
+      } catch (e) {}
+
+      // Top bar navigation
+      document.getElementById('btn-top-add-image')?.addEventListener('click', function () {
+        window.location.href = '../image-management-desktop/ImageManagementDesktop.html';
+      });
+      document.getElementById('btn-export-doc')?.addEventListener('click', function () {
+        window.location.href = '../export-desktop/ExportDesktop.html';
+      });
+
+      // Tabs switching
+      var tabBtns = document.querySelectorAll('[role="tablist"][aria-label="Inspector sections"] [role="tab"]');
+      var tabPanels = document.querySelectorAll('[role="tabpanel"]');
+      function activateTab(targetId) {
+        tabBtns.forEach(function (t) {
+          var active = t.id === targetId;
+          t.setAttribute('aria-selected', active ? 'true' : 'false');
+          t.setAttribute('tabindex', active ? '0' : '-1');
+          t.className = active
+            ? 'px-gutter-sm py-gutter-xs rounded-sm bg-light-surface-container-lowest text-light-on-surface font-label text-label-md transition-colors duration-state-change'
+            : 'px-gutter-sm py-gutter-xs rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md transition-colors duration-state-change';
+        });
+        tabPanels.forEach(function (p) {
+          p.hidden = p.getAttribute('aria-labelledby') !== targetId;
+        });
+      }
+      tabBtns.forEach(function (t) {
+        t.addEventListener('click', function () { activateTab(t.id); });
+      });
+
+      // Undo / Redo helpers
+      function captureState() {
+        return {
+          paperHTML: paper ? paper.innerHTML : '',
+          suggestionsHTML: suggestionsList ? suggestionsList.innerHTML : '',
+          style: currentStyle,
+          accent: currentAccent
+        };
+      }
+      function updateUndoRedoUI() {
+        if (btnUndo) {
+          btnUndo.disabled = undoStack.length === 0;
+          btnUndo.classList.toggle('opacity-40', undoStack.length === 0);
+          btnUndo.classList.toggle('pointer-events-none', undoStack.length === 0);
+        }
+        if (btnRedo) {
+          btnRedo.disabled = redoStack.length === 0;
+          btnRedo.classList.toggle('opacity-40', redoStack.length === 0);
+          btnRedo.classList.toggle('pointer-events-none', redoStack.length === 0);
+        }
+      }
+      function pushUndo() {
+        undoStack.push(captureState());
+        redoStack = [];
+        updateUndoRedoUI();
+        if (saveBadgeSpan) {
+          saveBadgeSpan.textContent = 'Updated';
+          setTimeout(function () { saveBadgeSpan.textContent = 'Saved'; }, 900);
+        }
+      }
+      function restoreState(state) {
+        if (!state) return;
+        if (paper) paper.innerHTML = state.paperHTML;
+        if (suggestionsList) suggestionsList.innerHTML = state.suggestionsHTML;
+        applyDocStyle(state.style, false);
+        applyAccentColor(state.accent, false);
+        updateSuggestionsBadge();
+        syncSelectedProps();
+      }
+      btnUndo?.addEventListener('click', function () {
+        if (undoStack.length === 0) return;
+        redoStack.push(captureState());
+        restoreState(undoStack.pop());
+        updateUndoRedoUI();
+      });
+      btnRedo?.addEventListener('click', function () {
+        if (redoStack.length === 0) return;
+        undoStack.push(captureState());
+        restoreState(redoStack.pop());
+        updateUndoRedoUI();
+      });
+
+      // Left Sidebar Navigation (Outline + Page Thumbnails)
+      function setActivePage(pageNum, activeLink) {
+        if (pageCounterLabel) pageCounterLabel.textContent = pageNum + ' / 4';
+        if (paperPageFooter) paperPageFooter.textContent = 'Page ' + pageNum + ' of 4';
+        pageBtns.forEach(function (b) {
+          var isCur = b.getAttribute('data-page-btn') === String(pageNum);
+          b.setAttribute('aria-current', isCur ? 'page' : 'false');
+          b.classList.toggle('border-2', isCur);
+          b.classList.toggle('border-light-primary', isCur);
+          b.classList.toggle('bg-light-surface-container-low', isCur);
+          b.classList.toggle('border', !isCur);
+          b.classList.toggle('border-light-outline-variant', !isCur);
+          b.classList.toggle('bg-light-surface', !isCur);
+          var lbl = b.querySelector('span[data-design-text-token]');
+          if (lbl) {
+            lbl.classList.toggle('text-light-primary', isCur);
+            lbl.classList.toggle('text-light-on-surface-variant', !isCur);
+          }
+        });
+        outlineLinks.forEach(function (a) {
+          var isCur = activeLink ? a === activeLink : a.getAttribute('data-page') === String(pageNum);
+          a.classList.toggle('bg-light-surface-container-low', isCur);
+          a.classList.toggle('text-light-primary', isCur);
+          a.classList.toggle('font-label', isCur);
+          a.classList.toggle('text-light-on-surface-variant', !isCur);
+          a.classList.toggle('font-body', !isCur);
+        });
+      }
+
+      outlineLinks.forEach(function (link) {
+        link.addEventListener('click', function (e) {
+          e.preventDefault();
+          var targetId = link.getAttribute('href').slice(1);
+          var el = document.getElementById(targetId);
+          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          setActivePage(link.getAttribute('data-page') || '2', link);
+        });
+      });
+
+      pageBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var targetId = btn.getAttribute('data-target');
+          var el = document.getElementById(targetId);
+          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          setActivePage(btn.getAttribute('data-page-btn') || '2');
+        });
+      });
+
+      // Visual Block Selection & Properties Sync
+      function getSelectedBlock() {
+        return paper ? paper.querySelector('[data-visual-block][data-selected="true"]') : null;
+      }
+      function selectVisualBlock(block) {
+        if (!paper) return;
+        paper.querySelectorAll('[data-visual-block]').forEach(function (b) {
+          var isSel = b === block;
+          b.setAttribute('data-selected', isSel ? 'true' : 'false');
+          b.classList.toggle('border-2', isSel);
+          b.classList.toggle('border-light-primary', isSel);
+          b.classList.toggle('border-transparent', !isSel);
+          var tb = b.querySelector('[data-visual-toolbar]');
+          if (tb) tb.hidden = !isSel;
+        });
+        syncSelectedProps();
+      }
+      function syncSelectedProps() {
+        var sel = getSelectedBlock();
+        if (selectedVisualNameEl) {
+          selectedVisualNameEl.textContent = sel ? (sel.getAttribute('data-visual-title') || 'Selected Visual') : 'None selected';
+        }
+        if (propsImageWidth) {
+          propsImageWidth.hidden = !sel || sel.getAttribute('data-visual-block') !== 'image';
+        }
+      }
+
+      function moveVisualBlock(block, dir) {
+        if (!block || !paper) return;
+        var footer = paper.querySelector('footer');
+        if (dir === 'up') {
+          var prev = block.previousElementSibling;
+          if (prev && prev.tagName !== 'DIV') {
+            pushUndo();
+            paper.insertBefore(block, prev);
+          }
+        } else {
+          var next = block.nextElementSibling;
+          if (next && next !== footer) {
+            pushUndo();
+            paper.insertBefore(next, block);
+          }
+        }
+      }
+
+      function resizeImageBlock(block, pct) {
+        if (!block || block.getAttribute('data-visual-block') !== 'image') return;
+        var img = block.querySelector('img');
+        var meta = block.querySelector('[data-visual-meta]');
+        if (!img) return;
+        pushUndo();
+        img.classList.remove('w-full', 'w-3/4', 'w-1/2', 'mx-auto');
+        if (pct === '50') img.classList.add('w-1/2', 'mx-auto');
+        else if (pct === '75') img.classList.add('w-3/4', 'mx-auto');
+        else img.classList.add('w-full');
+        if (meta) meta.textContent = 'Selected Image · ' + pct + '% width';
+        widthButtons.forEach(function (wb) {
+          var active = wb.getAttribute('data-width') === String(pct);
+          wb.className = active
+            ? 'py-gutter-xs rounded border-2 border-light-primary bg-light-surface-container-low font-label text-label-md text-light-primary'
+            : 'py-gutter-xs rounded border border-light-outline-variant font-label text-label-md text-light-on-surface-variant hover:border-light-primary';
+        });
+      }
+
+      function replaceImageBlock(block, customSrc, customCaption) {
+        if (!block || block.getAttribute('data-visual-block') !== 'image') return;
+        var img = block.querySelector('img');
+        var cap = block.querySelector('figcaption');
+        if (!img) return;
+        pushUndo();
+        if (customSrc) {
+          img.src = customSrc;
+          if (cap && customCaption) cap.textContent = customCaption;
+        } else {
+          var idx = parseInt(block.getAttribute('data-img-idx') || '0', 10);
+          var next = imageCycle[(idx + 1) % imageCycle.length];
+          block.setAttribute('data-img-idx', String((idx + 1) % imageCycle.length));
+          img.src = next.src;
+          if (cap) cap.textContent = next.caption;
+        }
+      }
+
+      // Delegate clicks inside Paper Preview
+      paper?.addEventListener('click', function (e) {
+        var actionBtn = e.target.closest('button[data-action]');
+        var block = e.target.closest('[data-visual-block]');
+        if (actionBtn && block) {
+          e.stopPropagation();
+          var act = actionBtn.getAttribute('data-action');
+          if (act === 'move-up') moveVisualBlock(block, 'up');
+          else if (act === 'move-down') moveVisualBlock(block, 'down');
+          else if (act === 'remove') {
+            pushUndo();
+            block.remove();
+            syncSelectedProps();
+          } else if (act === 'replace') {
+            replaceImageBlock(block);
+          } else if (act === 'resize') {
+            var cur = block.getAttribute('data-width-step') || '100';
+            var next = cur === '100' ? '75' : cur === '75' ? '50' : '100';
+            block.setAttribute('data-width-step', next);
+            resizeImageBlock(block, next);
+          }
+          return;
+        }
+        if (block) {
+          selectVisualBlock(block);
+        }
+      });
+
+      // Right sidebar property buttons
+      widthButtons.forEach(function (wb) {
+        wb.addEventListener('click', function () {
+          var sel = getSelectedBlock();
+          if (sel) resizeImageBlock(sel, wb.getAttribute('data-width'));
+        });
+      });
+      document.getElementById('prop-move-up')?.addEventListener('click', function () {
+        moveVisualBlock(getSelectedBlock(), 'up');
+      });
+      document.getElementById('prop-move-down')?.addEventListener('click', function () {
+        moveVisualBlock(getSelectedBlock(), 'down');
+      });
+      document.getElementById('prop-replace')?.addEventListener('click', function () {
+        replaceImageBlock(getSelectedBlock());
+      });
+      document.getElementById('prop-remove')?.addEventListener('click', function () {
+        var sel = getSelectedBlock();
+        if (!sel) return;
+        pushUndo();
+        sel.remove();
+        syncSelectedProps();
+      });
+
+      // Insert Visual Helpers
+      function createInsertedVisual(type) {
+        var sec = document.createElement('section');
+        sec.className = 'flex flex-col gap-gutter-sm rounded-md p-gutter-xs border-2 border-light-primary cursor-pointer';
+        sec.setAttribute('data-visual-block', type);
+        sec.setAttribute('data-selected', 'true');
+        if (type === 'chart') {
+          sec.setAttribute('data-visual-title', 'EV Range Comparison Chart');
+          sec.innerHTML = '<div data-visual-toolbar class="flex items-center justify-between gap-gutter-sm px-gutter-sm py-gutter-xs bg-light-surface-container-low rounded-sm"><span class="font-label text-label-md text-light-primary">Selected Chart · EV Range</span><div class="flex items-center gap-gutter-xs"><button type="button" data-action="move-up" class="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md">Move Above</button><button type="button" data-action="move-down" class="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md">Move Below</button><button type="button" data-action="remove" aria-label="Remove chart" class="p-gutter-xs rounded text-light-error hover:bg-light-error-container"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span></button></div></div><h3 class="font-title text-title-sm text-light-on-surface">EV Fleet Range Comparison (Miles)</h3><div class="border border-light-outline-variant rounded-md p-gutter-md bg-light-surface flex flex-col gap-gutter-sm"><div class="flex items-center gap-gutter-sm"><span class="w-24 font-body text-body-sm text-light-on-surface">Cargo Van</span><div class="flex-1 h-4 bg-light-surface-container rounded-sm overflow-hidden"><div data-accent-bar class="h-full w-4/5 bg-light-primary rounded-sm"></div></div><span class="font-body text-body-sm tabular-nums">168 mi</span></div><div class="flex items-center gap-gutter-sm"><span class="w-24 font-body text-body-sm text-light-on-surface">Box Truck</span><div class="flex-1 h-4 bg-light-surface-container rounded-sm overflow-hidden"><div data-accent-bar class="h-full w-3/5 bg-light-primary rounded-sm"></div></div><span class="font-body text-body-sm tabular-nums">132 mi</span></div></div>';
+        } else if (type === 'flowchart') {
+          sec.setAttribute('data-visual-title', 'Q4 Rollout Timeline');
+          sec.innerHTML = '<div data-visual-toolbar class="flex items-center justify-between gap-gutter-sm px-gutter-sm py-gutter-xs bg-light-surface-container-low rounded-sm"><span class="font-label text-label-md text-light-primary">Selected Flowchart · Q4 Timeline</span><div class="flex items-center gap-gutter-xs"><button type="button" data-action="move-up" class="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md">Move Above</button><button type="button" data-action="move-down" class="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md">Move Below</button><button type="button" data-action="remove" aria-label="Remove flowchart" class="p-gutter-xs rounded text-light-error hover:bg-light-error-container"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span></button></div></div><h3 class="font-title text-title-sm text-light-on-surface">Q4 Rollout Milestones</h3><div class="border border-light-outline-variant rounded-md p-gutter-md bg-light-surface grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-gutter-sm"><div class="p-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-center"><span class="font-label text-label-md text-light-on-surface">Oct · Seattle</span></div><span class="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">arrow_forward</span><div class="p-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-center"><span class="font-label text-label-md text-light-on-surface">Nov · 18 Vans</span></div><span class="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">arrow_forward</span><div class="p-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-center"><span class="font-label text-label-md text-light-on-surface">Dec · Ledger</span></div></div>';
+        } else {
+          sec.setAttribute('data-visual-title', 'Q4 Charging Schedule Table');
+          sec.innerHTML = '<div data-visual-toolbar class="flex items-center justify-between gap-gutter-sm px-gutter-sm py-gutter-xs bg-light-surface-container-low rounded-sm"><span class="font-label text-label-md text-light-primary">Selected Table · Q4 Schedule</span><div class="flex items-center gap-gutter-xs"><button type="button" data-action="move-up" class="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md">Move Above</button><button type="button" data-action="move-down" class="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md">Move Below</button><button type="button" data-action="remove" aria-label="Remove table" class="p-gutter-xs rounded text-light-error hover:bg-light-error-container"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span></button></div></div><h3 class="font-title text-title-sm text-light-on-surface">Q4 Rollout Schedule</h3><div class="border border-light-outline-variant rounded overflow-hidden"><table class="w-full text-left border-collapse"><thead class="bg-light-surface-container-low border-b border-light-outline-variant"><tr><th class="px-gutter-md py-gutter-sm font-label text-label-md">Month</th><th class="px-gutter-md py-gutter-sm font-label text-label-md">Milestone</th></tr></thead><tbody class="divide-y divide-light-outline-variant"><tr><td class="px-gutter-md py-gutter-sm font-body text-body-sm">October</td><td class="px-gutter-md py-gutter-sm font-body text-body-sm">Seattle charger commissioning</td></tr><tr><td class="px-gutter-md py-gutter-sm font-body text-body-sm">November</td><td class="px-gutter-md py-gutter-sm font-body text-body-sm">18 vans on off-peak charging</td></tr></tbody></table></div>';
+        }
+        return sec;
+      }
+
+      function insertVisualIntoDoc(type, targetSectionId) {
+        if (!paper) return;
+        pushUndo();
+        var el = createInsertedVisual(type);
+        var anchor = targetSectionId ? document.getElementById(targetSectionId) : null;
+        var footer = paper.querySelector('footer');
+        if (anchor && anchor.nextSibling) {
+          paper.insertBefore(el, anchor.nextSibling);
+        } else if (footer) {
+          paper.insertBefore(el, footer);
+        } else {
+          paper.appendChild(el);
+        }
+        selectVisualBlock(el);
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+
+      document.getElementById('btn-top-add-chart')?.addEventListener('click', function () { insertVisualIntoDoc('chart', 'sec-3'); });
+      document.getElementById('btn-top-add-table')?.addEventListener('click', function () { insertVisualIntoDoc('table', 'sec-4'); });
+      document.getElementById('btn-top-add-flowchart')?.addEventListener('click', function () { insertVisualIntoDoc('flowchart', 'sec-4'); });
+
+      // Suggested Visuals interactions (Select/Deselect, Add, Dismiss)
+      function updateSuggestionsBadge() {
+        var count = suggestionsList ? suggestionsList.querySelectorAll('article[data-suggestion-card]').length : 0;
+        if (suggestionsCountBadge) suggestionsCountBadge.textContent = String(count);
+        if (suggestionsEmpty) suggestionsEmpty.hidden = count > 0;
+      }
+
+      suggestionsList?.addEventListener('click', function (e) {
+        var btn = e.target.closest('button[data-suggest-action]');
+        var card = e.target.closest('article[data-suggestion-card]');
+        if (!card) return;
+        if (btn) {
+          e.stopPropagation();
+          var act = btn.getAttribute('data-suggest-action');
+          if (act === 'add') {
+            var kind = card.getAttribute('data-suggestion-card').indexOf('chart') === 0 ? 'chart' : 'flowchart';
+            var targetSec = card.getAttribute('data-target-section');
+            insertVisualIntoDoc(kind, targetSec);
+            card.remove();
+            updateSuggestionsBadge();
+          } else if (act === 'dismiss') {
+            pushUndo();
+            card.remove();
+            updateSuggestionsBadge();
+          }
+          return;
+        }
+        // Toggle card selection
+        var isSel = card.getAttribute('data-card-selected') === 'true';
+        suggestionsList.querySelectorAll('article[data-suggestion-card]').forEach(function (c) {
+          c.setAttribute('data-card-selected', 'false');
+          c.classList.remove('border-2', 'border-light-primary', 'bg-light-surface-container-low');
+          c.classList.add('border', 'border-light-outline-variant', 'bg-light-surface-container-lowest');
+        });
+        if (!isSel) {
+          card.setAttribute('data-card-selected', 'true');
+          card.classList.remove('border', 'border-light-outline-variant', 'bg-light-surface-container-lowest');
+          card.classList.add('border-2', 'border-light-primary', 'bg-light-surface-container-low');
+        }
+      });
+
+      // Images tab insert
+      document.getElementById('panel-images')?.addEventListener('click', function (e) {
+        var btn = e.target.closest('button[data-insert-img]');
+        if (!btn) return;
+        var sel = getSelectedBlock();
+        if (sel && sel.getAttribute('data-visual-block') === 'image') {
+          replaceImageBlock(sel, btn.getAttribute('data-insert-img'), btn.getAttribute('data-insert-caption'));
+        }
+      });
+
+      // Document Style & Accent Color
+      function applyDocStyle(styleName, recordUndo) {
+        if (recordUndo) pushUndo();
+        currentStyle = styleName;
+        if (sidebarStyleLabel) sidebarStyleLabel.textContent = 'Style: ' + styleName;
+        if (!paper) return;
+        paper.classList.remove('border-t-4', 'border-t-light-primary');
+        if (styleName === 'Creative') {
+          paper.classList.add('border-t-4', 'border-t-light-primary');
+        } else if (styleName === 'Minimal') {
+          paper.style.paddingLeft = '64px';
+          paper.style.paddingRight = '64px';
+        } else {
+          paper.style.paddingLeft = '56px';
+          paper.style.paddingRight = '56px';
+        }
+      }
+
+      function applyAccentColor(hex, recordUndo) {
+        if (recordUndo) pushUndo();
+        currentAccent = hex;
+        accentSwatches.forEach(function (sw) {
+          var active = sw.getAttribute('data-accent') === hex;
+          sw.classList.toggle('ring-2', active);
+          sw.classList.toggle('ring-offset-2', active);
+          sw.classList.toggle('ring-light-primary', active);
+        });
+        if (paper) {
+          paper.querySelectorAll('[data-accent-bar]').forEach(function (bar) {
+            bar.style.backgroundColor = hex;
+          });
+        }
+      }
+
+      styleSelect?.addEventListener('change', function () {
+        applyDocStyle(styleSelect.value, true);
+      });
+      accentSwatches.forEach(function (sw) {
+        sw.addEventListener('click', function () {
+          applyAccentColor(sw.getAttribute('data-accent'), true);
+        });
+      });
+
+      updateUndoRedoUI();
+    })();
+  </script>
+
+
+
+</body></html>

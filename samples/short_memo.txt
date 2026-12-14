@@ -1,0 +1,9 @@
+Northstar Logistics — Weekly Ops Memo
+
+Executive Overview
+Regional hub throughput increased from 12,400 units in January 2026 to 14,850 units in February 2026.
+
+Process Steps
+- Step 1: Receive morning manifest from regional dispatch.
+- Step 2: Verify solar battery reserve exceeds 40%.
+- Step 3: Release electric fleet for urban delivery routes.
