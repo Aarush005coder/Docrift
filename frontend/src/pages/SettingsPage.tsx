@@ -1,324 +1,326 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  BarChart3,
+  Bell,
+  Cpu,
+  Database,
+  FileText,
+  Info,
+  Lock,
+  Palette,
+  ShieldCheck,
+  SlidersHorizontal,
+  User,
+} from 'lucide-react';
 import { AppHeader } from '../components/layout/AppHeader';
-import { Badge, Button, ConfirmDialog, StatusBanner } from '../components/common/StitchPrimitives';
+import { ConfirmDialog, StatusBanner } from '../components/common/StitchPrimitives';
 import { useAuth } from '../features/auth/AuthProvider';
-import { apiRequest, ApiError } from '../services/apiClient';
-import type { AIMode, UserPreferences } from '../types/docupolish';
+import { AboutSection } from '../features/settings/sections/AboutSection';
+import { AIModelsSection } from '../features/settings/sections/AIModelsSection';
+import { AppearanceSection } from '../features/settings/sections/AppearanceSection';
+import { DataManagementSection } from '../features/settings/sections/DataManagementSection';
+import { DocumentDefaultsSection } from '../features/settings/sections/DocumentDefaultsSection';
+import { GeneralPreferencesSection } from '../features/settings/sections/GeneralPreferencesSection';
+import { NotificationsSection } from '../features/settings/sections/NotificationsSection';
+import { PrivacyDataSection } from '../features/settings/sections/PrivacyDataSection';
+import { ProfileSection } from '../features/settings/sections/ProfileSection';
+import { SecuritySection } from '../features/settings/sections/SecuritySection';
+import { UsageLimitsSection } from '../features/settings/sections/UsageLimitsSection';
+import type { SettingsCategoryKey } from '../features/settings/settingsShared';
+import { apiRequest, ensureCsrfToken, resolveApiUrl } from '../services/apiClient';
 
-interface AISettingsResponse {
-  ai_mode: AIMode;
-  consent_granted: boolean;
-  consent_text: string;
-  ollama_enabled: boolean;
-  ollama_installed_models: string[];
-  openrouter_enabled: boolean;
-  openrouter_active_model: string;
-  approved_free_models: string[];
-}
-
-interface UsageResponse {
-  date: string;
-  user_requests_used: number;
-  user_daily_limit: number;
-  cache_hits: number;
-  openrouter_enabled: boolean;
-}
+const CATEGORIES: Array<{
+  key: SettingsCategoryKey;
+  label: string;
+  subtitle: string;
+  Icon: typeof User;
+}> = [
+  { key: 'profile', label: 'Profile', subtitle: 'Name, avatar & contact', Icon: User },
+  {
+    key: 'preferences',
+    label: 'Preferences',
+    subtitle: 'Audience, language & defaults',
+    Icon: SlidersHorizontal,
+  },
+  {
+    key: 'document-defaults',
+    label: 'Document Defaults',
+    subtitle: 'Margins, fonts & visuals',
+    Icon: FileText,
+  },
+  {
+    key: 'ai-models',
+    label: 'AI & Models',
+    subtitle: 'OpenRouter :free & Ollama',
+    Icon: Cpu,
+  },
+  {
+    key: 'privacy',
+    label: 'Privacy & Data',
+    subtitle: 'Consent & retention rules',
+    Icon: ShieldCheck,
+  },
+  {
+    key: 'appearance',
+    label: 'Appearance',
+    subtitle: 'Theme, scale & motion',
+    Icon: Palette,
+  },
+  {
+    key: 'notifications',
+    label: 'Notifications',
+    subtitle: 'Workflow & status alerts',
+    Icon: Bell,
+  },
+  {
+    key: 'security',
+    label: 'Security',
+    subtitle: 'Password & active sessions',
+    Icon: Lock,
+  },
+  {
+    key: 'usage',
+    label: 'Usage & Limits',
+    subtitle: 'Real quotas & activity',
+    Icon: BarChart3,
+  },
+  {
+    key: 'data',
+    label: 'Data Management',
+    subtitle: 'Storage, cache & backups',
+    Icon: Database,
+  },
+  {
+    key: 'about',
+    label: 'About Docrift',
+    subtitle: 'Engines & architecture',
+    Icon: Info,
+  },
+];
 
 export function SettingsPage() {
   const { user, logout, refreshUser } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [aiMode, setAiMode] = useState<AIMode>('none');
-  const [consentChecked, setConsentChecked] = useState(false);
-  const [style, setStyle] = useState<UserPreferences['default_style']>('professional');
-  const [density, setDensity] = useState<UserPreferences['default_density']>('balanced');
-  const [pageSize, setPageSize] = useState<UserPreferences['default_page_size']>('A4');
-  const [uiTheme, setUiTheme] = useState<'light' | 'dark'>('light');
-  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const initialCat = (searchParams.get('tab') as SettingsCategoryKey) || 'preferences';
+  const [activeCategory, setActiveCategory] = useState<SettingsCategoryKey>(
+    CATEGORIES.some((c) => c.key === initialCat) ? initialCat : 'preferences',
+  );
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; msg: string } | null>(null);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
 
-  const aiQuery = useQuery<AISettingsResponse>({
-    queryKey: ['settings', 'ai'],
-    queryFn: () => apiRequest('/api/settings/ai/'),
-  });
+  const selectCategory = (key: SettingsCategoryKey) => {
+    setActiveCategory(key);
+    setNotice(null);
+    setSearchParams({ tab: key }, { replace: true });
+  };
 
-  const prefQuery = useQuery<{ preferences: UserPreferences }>({
-    queryKey: ['settings', 'preferences'],
-    queryFn: () => apiRequest('/api/settings/preferences/'),
-  });
+  const handleSuccess = async (msg: string) => {
+    setNotice({ tone: 'success', msg });
+    await queryClient.invalidateQueries({ queryKey: ['settings'] });
+    await refreshUser();
+  };
 
-  const usageQuery = useQuery<UsageResponse>({
-    queryKey: ['settings', 'usage'],
-    queryFn: () => apiRequest('/api/settings/usage/'),
-  });
+  const handleError = (msg: string) => {
+    setNotice({ tone: 'error', msg });
+  };
 
-  useEffect(() => {
-    if (aiQuery.data) {
-      setAiMode(aiQuery.data.ai_mode);
-      setConsentChecked(aiQuery.data.consent_granted);
+  const handleExportZip = async () => {
+    try {
+      const csrf = await ensureCsrfToken();
+      const res = await fetch(resolveApiUrl('/api/settings/export-data/'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: csrf ? { 'X-CSRFToken': csrf } : {},
+      });
+      if (!res.ok) {
+        handleError('Unable to export personal archive right now.');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'docrift_account_data.zip';
+      a.click();
+      URL.revokeObjectURL(url);
+      setNotice({ tone: 'success', msg: 'Personal data archive downloaded.' });
+    } catch {
+      handleError('Failed to download personal data archive.');
     }
-  }, [aiQuery.data]);
+  };
 
-  useEffect(() => {
-    if (prefQuery.data) {
-      setStyle(prefQuery.data.preferences.default_style);
-      setDensity(prefQuery.data.preferences.default_density);
-      setPageSize(prefQuery.data.preferences.default_page_size);
-      setUiTheme(prefQuery.data.preferences.ui_theme || 'light');
-    }
-  }, [prefQuery.data]);
+  if (!user) return null;
 
-  const saveMutation = useMutation({
-    mutationFn: async () => {
-      await apiRequest('/api/settings/ai/', {
-        method: 'PATCH',
-        body: JSON.stringify({
-          ai_mode: aiMode,
-          cloud_consent_granted: consentChecked,
-        }),
-      });
-      await apiRequest('/api/settings/preferences/', {
-        method: 'PATCH',
-        body: JSON.stringify({
-          default_style: style,
-          default_density: density,
-          default_page_size: pageSize,
-          ui_theme: uiTheme,
-        }),
-      });
-      document.documentElement.classList.toggle('dark', uiTheme === 'dark');
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['settings'] });
-      await refreshUser();
-      setNotice({ tone: 'success', msg: 'Settings and privacy preferences saved.' });
-    },
-    onError: (err) => {
-      setNotice({
-        tone: 'error',
-        msg: err instanceof ApiError ? err.message : 'Unable to save settings.',
-      });
-    },
-  });
+  const currentMeta = CATEGORIES.find((c) => c.key === activeCategory) || CATEGORIES[0];
 
   return (
-    <div className="min-h-screen bg-light-surface flex flex-col">
-      <AppHeader userEmail={user?.email} onLogout={logout} />
-      <main className="flex-1 w-full max-w-[820px] mx-auto px-gutter-md md:px-page-margin py-gutter-xl flex flex-col gap-gutter-lg">
-        <div>
-          <h1 className="font-headline text-headline-lg text-light-on-surface">
-            Settings & AI Privacy
-          </h1>
-          <p className="font-body text-body-sm text-light-on-surface-variant">
-            Account: {user?.email} · Configure default formatting and zero-cost AI controls.
-          </p>
+    <div className="min-h-screen bg-light-surface text-light-on-surface flex flex-col">
+      <AppHeader userEmail={user.email} onLogout={logout} />
+
+      <main className="flex-1 w-full max-w-[1180px] mx-auto px-gutter-md md:px-page-margin py-gutter-xl flex flex-col gap-gutter-lg">
+        <div className="flex flex-wrap items-end justify-between gap-gutter-sm border-b border-light-outline-variant pb-gutter-md">
+          <div>
+            <h1 className="font-headline text-headline-lg text-light-on-surface">
+              Settings &amp; Control Center
+            </h1>
+            <p className="font-body text-body-sm text-light-on-surface-variant">
+              Signed in as <strong className="text-light-on-surface">{user.email}</strong> · Every
+              preference persists cleanly to your account.
+            </p>
+          </div>
+          <span className="font-label text-label-md text-light-primary bg-light-surface-container-low border border-light-outline-variant px-3 py-1 rounded-full">
+            {currentMeta.label}
+          </span>
         </div>
 
-        {notice && (
-          <StatusBanner
-            tone={notice.tone}
-            message={notice.msg}
-            onDismiss={() => setNotice(null)}
-          />
-        )}
-
-        <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
-          <h2 className="font-title text-title-md text-light-on-surface">Document Defaults</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
-            <label className="flex flex-col gap-gutter-xs font-label text-label-md text-light-on-surface-variant">
-              Default style
-              <select
-                value={style}
-                onChange={(e) => setStyle(e.target.value as UserPreferences['default_style'])}
-                className="rounded border border-light-outline-variant px-gutter-sm py-gutter-xs text-light-on-surface"
-              >
-                <option value="professional">Professional</option>
-                <option value="academic">Academic</option>
-                <option value="minimal">Minimal</option>
-                <option value="creative">Creative</option>
-              </select>
-            </label>
-            <label className="flex flex-col gap-gutter-xs font-label text-label-md text-light-on-surface-variant">
-              Visual density
-              <select
-                value={density}
-                onChange={(e) => setDensity(e.target.value as UserPreferences['default_density'])}
-                className="rounded border border-light-outline-variant px-gutter-sm py-gutter-xs text-light-on-surface"
-              >
-                <option value="light">Light</option>
-                <option value="balanced">Balanced</option>
-                <option value="rich">Rich</option>
-              </select>
-            </label>
-            <label className="flex flex-col gap-gutter-xs font-label text-label-md text-light-on-surface-variant">
-              Page size
-              <select
-                value={pageSize}
-                onChange={(e) => setPageSize(e.target.value as UserPreferences['default_page_size'])}
-                className="rounded border border-light-outline-variant px-gutter-sm py-gutter-xs text-light-on-surface"
-              >
-                <option value="A4">A4</option>
-                <option value="Letter">Letter</option>
-              </select>
-            </label>
-          </div>
-        </section>
-
-        <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
-          <div className="flex items-center justify-between">
-            <h2 className="font-title text-title-md text-light-on-surface">AI Mode & Consent</h2>
-            <Badge variant="status">Zero Paid APIs</Badge>
-          </div>
-
-          <div className="flex flex-col gap-gutter-sm">
-            <label className="flex items-start gap-gutter-sm p-gutter-sm rounded border border-light-outline-variant cursor-pointer">
-              <input
-                type="radio"
-                name="ai_mode"
-                checked={aiMode === 'none'}
-                onChange={() => setAiMode('none')}
-                className="mt-1"
-              />
-              <div>
-                <p className="font-title text-title-sm text-light-on-surface">
-                  Rule-based only (No AI)
-                </p>
-                <p className="font-body text-body-sm text-light-on-surface-variant">
-                  100% offline deterministic analysis. Your document text never leaves this server.
-                </p>
-              </div>
-            </label>
-
-            <label className="flex items-start gap-gutter-sm p-gutter-sm rounded border border-light-outline-variant cursor-pointer">
-              <input
-                type="radio"
-                name="ai_mode"
-                checked={aiMode === 'local_only'}
-                onChange={() => setAiMode('local_only')}
-                className="mt-1"
-              />
-              <div>
-                <p className="font-title text-title-sm text-light-on-surface">
-                  Local AI only (Ollama)
-                </p>
-                <p className="font-body text-body-sm text-light-on-surface-variant">
-                  Uses locally installed Ollama models only (
-                  {aiQuery.data?.ollama_installed_models.length
-                    ? aiQuery.data.ollama_installed_models.join(', ')
-                    : 'none detected or Ollama disabled'}
-                  ).
-                </p>
-              </div>
-            </label>
-
-            <label className="flex items-start gap-gutter-sm p-gutter-sm rounded border border-light-outline-variant cursor-pointer">
-              <input
-                type="radio"
-                name="ai_mode"
-                checked={aiMode === 'cloud_with_consent'}
-                onChange={() => setAiMode('cloud_with_consent')}
-                className="mt-1"
-              />
-              <div>
-                <p className="font-title text-title-sm text-light-on-surface">
-                  Cloud AI (OpenRouter Free Models with consent)
-                </p>
-                <p className="font-body text-body-sm text-light-on-surface-variant">
-                  Strictly limited to server-allowlisted :free zero-price models with{' '}
-                  <code>data_collection: &quot;deny&quot;</code>.
-                </p>
-              </div>
-            </label>
-          </div>
-
-          <label className="flex items-start gap-gutter-sm p-gutter-md rounded bg-light-surface-container-low border border-light-outline-variant cursor-pointer">
-            <input
-              type="checkbox"
-              checked={consentChecked}
-              onChange={(e) => setConsentChecked(e.target.checked)}
-              className="mt-1"
-            />
-            <span className="font-body text-body-sm text-light-on-surface">
-              {aiQuery.data?.consent_text ||
-                'I understand that free cloud model providers may log or train on inputs if a zero-collection route is unavailable (DocuPolish requests data_collection: deny and falls back to rule-based analysis).'}
-            </span>
-          </label>
-
-          {usageQuery.data && (
-            <div className="pt-gutter-sm border-t border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm font-body text-body-sm text-light-on-surface-variant">
-              <span>
-                Today&apos;s Cloud AI Usage:{' '}
-                <strong className="text-light-on-surface tabular-nums">
-                  {usageQuery.data.user_requests_used} / {usageQuery.data.user_daily_limit}
-                </strong>{' '}
-                requests
-              </span>
-              <span className="tabular-nums">Cache hits saved: {usageQuery.data.cache_hits}</span>
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
-            <label className="inline-flex items-center gap-gutter-xs font-label text-label-md text-light-on-surface">
-              <input
-                type="checkbox"
-                checked={uiTheme === 'dark'}
-                onChange={(e) => {
-                  const next = e.target.checked ? 'dark' : 'light';
-                  setUiTheme(next);
-                  document.documentElement.classList.toggle('dark', next === 'dark');
-                }}
-              />
-              <span>Dark mode app shell [V1]</span>
-            </label>
-            <Button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}>
-              {saveMutation.isPending ? 'Saving...' : 'Save Preferences'}
-            </Button>
-          </div>
-        </section>
-
-        <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
-          <h2 className="font-title text-title-md text-light-on-surface">
-            Your Data & Account [V1]
-          </h2>
-          <div className="flex flex-wrap items-center gap-gutter-md">
-            <Button
-              variant="secondary"
-              onClick={async () => {
-                const res = await fetch('/api/account/export-data/', {
-                  method: 'POST',
-                  credentials: 'include',
-                });
-                if (res.ok) {
-                  const blob = await res.blob();
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = 'docupolish_account_data.zip';
-                  a.click();
-                  URL.revokeObjectURL(url);
-                }
-              }}
+        {/* Mobile Category Selector (< lg) */}
+        <div className="lg:hidden">
+          <label className="flex flex-col gap-1 font-label text-label-md text-light-on-surface-variant">
+            Settings Section
+            <select
+              aria-label="Settings navigation category"
+              value={activeCategory}
+              onChange={(e) => selectCategory(e.target.value as SettingsCategoryKey)}
+              className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-2 font-label text-label-lg text-light-on-surface"
             >
-              Download My Data (ZIP)
-            </Button>
-            <Button variant="danger" onClick={() => setConfirmDeleteOpen(true)}>
-              Delete My Account
-            </Button>
+              {CATEGORIES.map((cat) => (
+                <option key={cat.key} value={cat.key}>
+                  {cat.label} — {cat.subtitle}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)] gap-gutter-xl items-start">
+          {/* LEFT SIDEBAR NAVIGATION (Desktop) */}
+          <nav
+            aria-label="Settings categories"
+            className="hidden lg:flex flex-col gap-1 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-sm sticky top-gutter-md"
+          >
+            {CATEGORIES.map(({ key, label, subtitle, Icon }) => {
+              const active = activeCategory === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => selectCategory(key)}
+                  className={`w-full text-left px-gutter-sm py-2 rounded flex items-start gap-gutter-sm transition-colors duration-state-change ${
+                    active
+                      ? 'bg-light-surface-container-low text-light-primary border border-light-primary/25'
+                      : 'text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface border border-transparent'
+                  }`}
+                >
+                  <Icon
+                    className={`w-4 h-4 mt-0.5 shrink-0 ${
+                      active ? 'text-light-primary' : 'text-light-on-surface-variant'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <div className="font-label text-label-md leading-tight">{label}</div>
+                    <div className="font-body text-body-sm text-light-on-surface-variant truncate">
+                      {subtitle}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* RIGHT SETTINGS PANEL */}
+          <div className="min-w-0 flex flex-col gap-gutter-lg">
+            {notice && (
+              <StatusBanner
+                tone={notice.tone}
+                message={notice.msg}
+                onDismiss={() => setNotice(null)}
+              />
+            )}
+
+            {activeCategory === 'profile' && (
+              <ProfileSection
+                user={user}
+                onSuccess={handleSuccess}
+                onError={handleError}
+                onOpenSecurity={() => selectCategory('security')}
+              />
+            )}
+
+            {activeCategory === 'preferences' && (
+              <GeneralPreferencesSection
+                prefs={user.preferences}
+                onSuccess={handleSuccess}
+                onError={handleError}
+              />
+            )}
+
+            {activeCategory === 'document-defaults' && (
+              <DocumentDefaultsSection onSuccess={handleSuccess} onError={handleError} />
+            )}
+
+            {activeCategory === 'ai-models' && (
+              <AIModelsSection onSuccess={handleSuccess} onError={handleError} />
+            )}
+
+            {activeCategory === 'privacy' && (
+              <PrivacyDataSection
+                onSuccess={handleSuccess}
+                onError={handleError}
+                onTriggerExportZip={handleExportZip}
+                onRequestDeleteAccount={() => setConfirmDeleteAccount(true)}
+              />
+            )}
+
+            {activeCategory === 'appearance' && (
+              <AppearanceSection onSuccess={handleSuccess} onError={handleError} />
+            )}
+
+            {activeCategory === 'notifications' && (
+              <NotificationsSection onSuccess={handleSuccess} onError={handleError} />
+            )}
+
+            {activeCategory === 'security' && (
+              <SecuritySection
+                user={user}
+                onSuccess={handleSuccess}
+                onError={handleError}
+                onLogout={logout}
+                onRequestDeleteAccount={() => setConfirmDeleteAccount(true)}
+              />
+            )}
+
+            {activeCategory === 'usage' && <UsageLimitsSection />}
+
+            {activeCategory === 'data' && (
+              <DataManagementSection
+                onSuccess={handleSuccess}
+                onError={handleError}
+                onTriggerExportZip={handleExportZip}
+                onRequestDeleteAccount={() => setConfirmDeleteAccount(true)}
+              />
+            )}
+
+            {activeCategory === 'about' && <AboutSection />}
           </div>
-        </section>
+        </div>
       </main>
 
       <ConfirmDialog
-        open={confirmDeleteOpen}
-        onOpenChange={setConfirmDeleteOpen}
+        open={confirmDeleteAccount}
+        onOpenChange={setConfirmDeleteAccount}
         title="Permanently delete your account?"
-        description="This immediately removes your profile, all documents, and stored files. This cannot be undone."
+        description="This immediately removes your profile, all stored documents, generated visuals, exports, and uploaded images. This cannot be undone."
         confirmLabel="Delete Account"
         destructive
         onConfirm={async () => {
-          await apiRequest('/api/account/', { method: 'DELETE' });
+          await apiRequest('/api/settings/account/', { method: 'DELETE' });
           await refreshUser();
           navigate('/');
         }}

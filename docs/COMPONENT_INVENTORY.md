@@ -1,62 +1,41 @@
 # DocuPolish — Component Inventory
 
-Mapped directly from `stitch-export/stitch_docupolish_ai_document_enhancer/docupolish_design_system.md`, Stitch `list_design_systems` sticker sheets, and the 10 Stitch screen exports.
+Mapped directly from Stitch (`docupolish_design_system.md` + 10 desktop/mobile HTML screens in `stitch-export/stitch_docupolish_ai_document_enhancer/stitch_docupolish_ai_document_enhancer/`) into modular React + TypeScript components in `frontend/src/`.
 
-## 1. Stitch Canonical UI Primitives (`frontend/src/components/common/`)
+## 1. Stitch Canonical UI Primitives (`frontend/src/components/common/StitchPrimitives.tsx`)
 
-| Stitch Component ID | React Component | Variants / Props | Stitch Reference |
-|---|---|---|---|
-| `button-primary`, `button-secondary`, `button-tertiary`, `button-icon`, `button-with-icon` | `Button` | `variant: 'primary' \| 'secondary' \| 'tertiary' \| 'icon' \| 'danger'`, `size: 'sm' \| 'md' \| 'lg'`, `leftIcon`, `rightIcon`, `loading` | `components/button.html` |
-| `badge-numeric`, `badge-status`, `badge-success`, `badge-dot` | `Badge` | `variant: 'numeric' \| 'status' \| 'success' \| 'warning' \| 'error' \| 'dot'` | `components/badge.html` |
-| `card-elevated`, `card-action`, `card-interactive`, `card-interactive-2` | `Card` | `variant: 'elevated' \| 'action' \| 'interactive'`, `selected`, `header`, `footer` | `components/card.html` |
-| `tabs-horizontal`, `tabs-with-icon` | `Tabs` (wraps `@radix-ui/react-tabs`) | `variant: 'segmented' \| 'underline'`, `items[{id, label, icon}]` | `components/tabs.html` |
-| `typography-display`, `typography-body`, `typography-label` | `Text` / `Heading` | `token: 'display-lg' \| 'headline-lg' \| 'headline-md' \| 'headline-sm' \| 'title-md' \| 'title-sm' \| 'body-lg' \| 'body-md' \| 'body-sm' \| 'label-lg' \| 'label-md' \| 'label-sm'` | `components/typography.html` |
-| — | `Modal` / `ConfirmDialog` | Wraps `@radix-ui/react-dialog` for destructive confirmations, consent, version restore | Stitch surface tokens |
-| — | `StatusBanner` | Calm inline banner (`info \| success \| warning \| error`) with single next-step action | Stitch mobile & voice rules |
-| — | `EmptyState` / `ErrorState` | Centered calm state card matching Stitch Image Management empty card | `image_management_desktop` |
+| Stitch Component ID | React Component | Implemented Props / Variants |
+|---|---|---|
+| `button-primary`, `button-secondary`, `button-tertiary`, `button-icon`, `button-with-icon` | `Button` | `variant: 'primary' \| 'secondary' \| 'tertiary' \| 'icon' \| 'danger'`, `size: 'sm' \| 'md' \| 'lg'` |
+| `badge-numeric`, `badge-status`, `badge-success` | `Badge` | `variant: 'numeric' \| 'status' \| 'success' \| 'warning' \| 'error'` (forwards HTML attributes e.g. `aria-live="polite"`) |
+| `role="status"` / `role="alert"` banner | `StatusBanner` | `tone: 'info' \| 'success' \| 'warning' \| 'error'`, `action`, `onDismiss` (`role="alert"` + `aria-live="assertive"` for errors) |
+| Confirm dialog | `ConfirmDialog` | Wraps `@radix-ui/react-dialog` for destructive action confirmations |
 
-## 2. Layout Components (`frontend/src/components/layout/`)
+## 2. Layout & Navigation (`frontend/src/components/layout/AppHeader.tsx`)
 
-- `AppHeader`: Top navigation bar (`h-[64px]`, `max-w-[1120px]`, logo mark `auto_awesome_mosaic`, workflow breadcrumb `1. Upload / 2. Review / 3. Export`, right action slot + account menu).
-- `MobileHeader`: Compact `h-[52px]` / `h-[56px]` mobile bar matching Stitch mobile exports.
-- `EditorToolbar`: Sticky `h-[56px]` full-width toolbar (`Back`, doc title, autosave status pill `Saved / Saving / Offline / Failed`, `Undo`/`Redo`, quick insert `Add Image / Chart / Table / Flowchart`, `Before/After` toggle, `History`, `Export Document`).
-- `ThreeColumnWorkspace`: `240px` left outline | fluid center canvas | `320px` right inspector on desktop; collapses cleanly into the 3-tab mobile view (`Document`, `Outline`, `Visuals`) below `lg`.
+- `AppHeader`: Responsive navigation bar (`min-h-[56px] md:min-h-[64px]`, `max-w-[1120px]`, `flex-wrap`, `auto_awesome_mosaic` logo mark, authenticated links `Dashboard`/`Templates`/`Settings`, workflow breadcrumb `1. Upload / 2. Review / 3. Export`, `rightSlot`, `Sign in`/`Sign out`).
 
-## 3. Domain Feature Components
+## 3. Domain & Editor Components (`frontend/src/components/editor/`)
 
-### 3.1 Upload (`components/upload/`, `features/upload/`)
-- `DocumentDropzone`: Drag-and-drop + browse `.docx`/`.txt`, file size/type validation, selected file summary row with remove button.
-- `PasteTextTab`: Alternative direct text input with word counter.
-- `StyleSelectorGrid`: 4-card (`grid-cols-4` desktop, `grid-cols-2` mobile) interactive selector for `Professional`, `Academic`, `Minimal`, `Creative`.
-- `PreferencesPanel`: Collapsible / skippable settings (audience, visual density, page size `A4`/`Letter`, allowed visual types, AI mode).
-- `HowItWorksRow`: 3-card (`Upload`, `Review`, `Export`) footer explanation from Stitch Home.
+- `TiptapTextBlock`: Open-source `@tiptap/react` (`StarterKit`, `Underline`, `Placeholder`) editor node for `heading`, `paragraph`, `bullet_list`, and `numbered_list` blocks with selection focus & change debounce.
+- `VisualBlockCard`: Interactive node card for `chart`, `flowchart`, `diagram`, `timeline`, `table`, `image`, `callout`, and `page_break` blocks with inline chart/table/Mermaid data editing, `Move Above`/`Move Below`, width resizing (`50%`/`75%`/`100%`), `Duplicate`, `Replace`, `Delete`, `Zoom`, and individual `Confirm <Type>` status bar.
+- `VisualInspectModal`: Universal visual preview & confirmation modal supporting `image`, `table`, `chart`, `flowchart`, `diagram`, `timeline`, and `callout` with Zoom In (`+`), Zoom Out (`-`), percentage readout, `Fit to Screen`, `Reset Zoom`, `Fullscreen preview`, wheel zoom, clamped drag pan, individual `Confirm <Type>`, `Edit`, `Replace/Regenerate`, and `Delete`.
+- `ExportFormattingSidebar`: Export workspace right sidebar (~360–400px with collapse toggle) providing `Text`, `Para`, `Style`, `Layout`, `Page` formatting controls, `Visual Review Before Export` list with per-visual badges and `Confirm All Visuals`, Pre-export Checklist, and Export History.
+- `MermaidDiagram`: Lazy-loaded Mermaid (`securityLevel: 'strict'`) SVG renderer for flowcharts, concept diagrams, and timelines.
+- `SuggestionMiniPreview` (inside `DocumentEditorPage.tsx`): Renders backend SVG/PNG visual preview or semantic mini-SVG thumbnail on suggestion cards.
+- `ExportBlockPreview` (inside `ExportPage.tsx`): Renders paginated document blocks inside the 3-region fixed-viewport export preview.
 
-### 3.2 Processing (`features/processing/`)
-- `StageProgressList`: Ordered 5-stage indicator (`Reading document`, `Understanding content`, `Identifying visual opportunities`, `Generating visual elements`, `Preparing document preview`) with `Done` (green check), `Working` (primary), `Next` (muted), and factual stage summaries. No fake percentages.
-- `ProcessingStatusCard`: Persists across reloads; supports `Cancel` and `Retry`.
+## 4. Implemented Page Modules (`frontend/src/pages/`)
 
-### 3.3 Document Editor (`components/editor/`, `components/document/`, `components/visuals/`, `features/document-editor/`, `features/visual-suggestions/`)
-- `DocumentPaper`: Paper sheet container (`max-w-[660px]`, paper shadow, running header/footer, explicit page-break indicator + approximate-break notice).
-- `OutlineSidebar`: Heading tree + approximate page thumbnail grid (`Page 1..N`) + zoom/style indicator.
-- `TiptapDocumentCanvas`: Open-source Tiptap instance with custom NodeViews:
-  - `ChartNodeView`: Renders server SVG chart + inline toolbar (`Edit Data`, `Move Above`, `Move Below`, `Remove`).
-  - `DiagramNodeView`: Renders Mermaid (`securityLevel: 'strict'`) / SVG flowchart, hierarchy, concept map, or timeline + node/label editor.
-  - `TableNodeView`: Editable structured table.
-  - `ImageNodeView`: Width selector (`50% / 75% / 100%`), caption, alt text, `Replace`, `Move`, `Remove`.
-  - `CalloutNodeView`: Styled callout / visual summary box.
-  - `PageBreakNodeView`: Explicit page break block.
-- `SuggestionCard`: Displays title, visual type icon, target section, `"Why this?"` reason, confidence badge, `"Show source"` jump button, inline preview, `Accept`, `Edit`, `Regenerate`, `Dismiss`.
-- `BulkSuggestionBar`: Select multiple + `Accept Selected` / `Reject Selected` (single undo entry).
-- `BeforeAfterModal` / `SplitCompareView`: Side-by-side comparison against immutable original blocks.
-- `FindReplaceBar`: Document text search & replace.
-- `ImportReportBanner` / `ImportReportDrawer`: Lists any unsupported DOCX elements or conversion notes transparently.
-- `VersionHistoryDrawer`: Timeline of `DocumentVersion` snapshots with `Restore` and `Compare`.
-
-### 3.4 Image Management (`features/image-management/`)
-- `MultiImageDropzone`: Multi-file JPG/PNG/WebP uploader (max 20 per doc).
-- `ImageAssetCard`: Thumbnail, `Placed` / `Suggested` badge, recommended section, `Insert`, `Replace`, `Delete`, alt-text & caption inline edit. (`[V1]` adds Crop/Rotate modal).
-
-### 3.5 Export (`features/export/`)
-- `FinalPreviewPane`: Realistic page-by-page paper preview (`max-w-[600px]`) + approximate-preview disclaimer.
-- `PreExportChecklist`: Actionable list (missing alt text, missing captions, empty blocks, oversized visuals, PDF engine availability).
-- `ExportActionsCard`: `Download as PDF` (disabled with calm explanation if LibreOffice unavailable) & `Download as DOCX`, live `ExportJob` status bar, and `ExportHistoryList`.
+| Route | Component | Stitch Alignment & Implemented Functionality |
+|---|---|---|
+| `/` | `HomeUploadPage.tsx` | Desktop & mobile dropzone, DOCX/TXT upload + Paste Text, optional multi-image upload, 4 style cards, Sample Report, collapsible Preferences (free-text audience upcoming upgrade to School/College/Pro selector), SR live announcements |
+| `/documents/:id/processing` | `ProcessingPage.tsx` | Stage progress list backed by real `ProcessingJob` polling, `Cancel`, `Retry`, `aria-live` status updates, leaves/returns safely (updating 5 stages -> 7 sequential stages in next milestone) |
+| `/documents/:id/editor` | `DocumentEditorPage.tsx` | 3-column desktop (`240px \| 1fr \| 320px`) & 3-tab mobile (`Document`, `Outline`, `Visuals`), WAI-ARIA arrow/Home/End tablist nav, `@dnd-kit` + keyboard reorder, suggestion `Accept`/`Edit`/`Show source`/`Regenerate`/`Reject`, bulk actions, `Document Formatting` (`Style`, `Heading Style`, `Body Text Size`, `Section Spacing`, `Page Margins`, `Accent Color`), Before/After compare, Find & Replace, Version History, Health Report, Command Palette, Autosave (`409` conflict guard) |
+| `/documents/:id/images` | `ImageManagementPage.tsx` | Multi-image drag-and-drop, EXIF/GPS-stripped gallery, recommended placement hints, `Insert`, `Replace`, crop/rotate, `Delete`, empty & error states |
+| `/documents/:id/export` | `ExportPage.tsx` | Fixed-viewport 3-region workspace (`lg:h-[100dvh]`), independent scroll `.sidebar-scroll` & `.center-scroll`, left Outline & Page Thumbnails (`IntersectionObserver`), center multi-page sheet preview (`tabIndex={0}`), right `Page & Style Settings`, DOCX/PDF downloads, live status polling, pre-export checklist, export history |
+| `/login`, `/register`, `/password-reset` | `AuthPages.tsx` | Auth screens styled with Stitch surface/button/focus tokens |
+| `/dashboard` | `DashboardPage.tsx` | Search, sort, duplicate, rename, soft-delete, 30-day Trash restore |
+| `/templates` | `TemplatesPage.tsx` | Preset & custom templates / brand kit management |
+| `/settings` | `SettingsPage.tsx` | AI mode (`NoAI`/`Ollama`/`OpenRouter Free`), explicit cloud consent, daily usage stats, GDPR data export & account deletion |
+| `*` | `ErrorPage.tsx` | Calm 404/error state with single clear recovery link |

@@ -47,6 +47,10 @@ class DocumentBlockSchema(BaseModel):
     visual_id: str | None = None
     visual_spec: dict[str, Any] = Field(default_factory=dict)
     callout_kind: Literal["info", "warning", "summary", "quote"] = "info"
+    is_confirmed: bool = False
+    confirmed_at: str | None = None
+    render_status: Literal["ready", "needs_attention", "failed"] = "ready"
+    updated_at: str | None = None
     meta: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -59,7 +63,7 @@ class DocumentContentSchema(BaseModel):
 
 
 class ImportWarningSchema(BaseModel):
-    """Transparent entry in ImportReport for unsupported or adjusted elements."""
+    """Legacy entry in ImportReport preserved for backwards compatibility."""
 
     element_type: str
     location: str
@@ -67,10 +71,27 @@ class ImportWarningSchema(BaseModel):
     count: int = 1
 
 
+class ExtractionNoteSchema(BaseModel):
+    """Structured extraction note with code, severity, location, and server-only technical field."""
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    code: str
+    severity: Literal["info", "warning", "error"] = "warning"
+    category: Literal["note", "not_extracted", "needs_review"] = "note"
+    block_id: str | None = None
+    page_number: int | None = None
+    location_label: str | None = None
+    message: str
+    technical: str = ""
+    reviewed: bool = False
+    dismissed: bool = False
+
+
 class ImportReportSchema(BaseModel):
     """Structured import report returned on extraction so nothing is dropped silently."""
 
     source_type: str
+    import_state: Literal["clean", "notes", "partial", "failed"] = "clean"
     paragraph_count: int = 0
     heading_count: int = 0
     list_count: int = 0
@@ -81,4 +102,18 @@ class ImportReportSchema(BaseModel):
     word_count: int = 0
     has_unicode_non_ascii: bool = False
     has_devanagari: bool = False
+    page_count: int = 0
+    page_dimensions_mm: list[dict[str, float]] = Field(default_factory=list)
+    is_scanned: bool = False
+    ocr_used: bool = False
+    ocr_available: bool = True
+    scanned_page_count: int = 0
+    ocr_page_count: int = 0
+    ocr_pages: list[int] = Field(default_factory=list)
+    ocr_languages_used: list[str] = Field(default_factory=list)
+    ocr_available_languages: list[str] = Field(default_factory=list)
+    ocr_status: str = "not_needed"
+    multi_column_suspected: bool = False
+    banner_dismissed: bool = False
+    extraction_notes: list[ExtractionNoteSchema] = Field(default_factory=list)
     warnings: list[ImportWarningSchema] = Field(default_factory=list)

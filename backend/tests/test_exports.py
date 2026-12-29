@@ -22,7 +22,9 @@ def test_end_to_end_docx_export_preserves_text_tables_and_devanagari(settings: o
     client.force_authenticate(user=user)
 
     doc_id = client.post("/api/documents/", {"title": "Unicode Report"}, format="json").json()["document"]["id"]
-    sample_bytes = Path("C:/DocuPolish/samples/unicode_devanagari.docx").read_bytes()
+    sample_bytes = (
+        Path(__file__).resolve().parents[2] / "samples" / "unicode_devanagari.docx"
+    ).read_bytes()
     up_file = SimpleUploadedFile(
         "unicode_devanagari.docx",
         sample_bytes,
@@ -48,7 +50,7 @@ def test_end_to_end_docx_export_preserves_text_tables_and_devanagari(settings: o
     assert data["status"] == "completed"
     dl = client.get(data["download_url"])
     assert dl.status_code == 200
-    exported_bytes = b"".join(dl.streaming_content)
+    exported_bytes = b"".join(dl.streaming_content)  # type: ignore[attr-defined]
 
     # Re-open exported DOCX with python-docx to verify structure & Devanagari survival
     reopened = DocxDocument(io.BytesIO(exported_bytes))

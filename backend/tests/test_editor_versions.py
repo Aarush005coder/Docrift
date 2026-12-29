@@ -20,7 +20,9 @@ def test_upload_analyze_no_ai_accept_conflict_and_restore(settings: object, tmp_
 
     # Create document and upload real sample DOCX
     doc_id = client.post("/api/documents/", {"title": "Q3 Report"}, format="json").json()["document"]["id"]
-    sample_bytes = Path("C:/DocuPolish/samples/q3_operations_report.docx").read_bytes()
+    sample_bytes = (
+        Path(__file__).resolve().parents[2] / "samples" / "q3_operations_report.docx"
+    ).read_bytes()
     up_file = SimpleUploadedFile(
         "q3_operations_report.docx",
         sample_bytes,
@@ -30,12 +32,12 @@ def test_upload_analyze_no_ai_accept_conflict_and_restore(settings: object, tmp_
     assert up_res.status_code == 200
     assert up_res.json()["word_count"] > 40
 
-    # Run 5-stage analysis with NoAI
-    an_res = client.post(f"/api/documents/{doc_id}/analyze/", {}, format="json")
+    # Run 7-stage manual-review analysis with NoAI
+    an_res = client.post(f"/api/documents/{doc_id}/analyze/", {"auto_enhance": False}, format="json")
     assert an_res.status_code == 202
     assert an_res.json()["status"] == "completed"
     assert an_res.json()["provider_used"] == "no_ai"
-    assert len(an_res.json()["stages_json"]) == 5
+    assert len(an_res.json()["stages_json"]) == 7
 
     # Original paragraphs must be intact and suggestions present
     sugs = client.get(f"/api/documents/{doc_id}/suggestions/").json()["results"]

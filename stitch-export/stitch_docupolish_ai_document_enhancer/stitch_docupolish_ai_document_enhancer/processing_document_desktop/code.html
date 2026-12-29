@@ -1,0 +1,506 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DocuPolish — Processing Document</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#166534',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#92400E',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#3525CD',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#4F46E5',
+        'light-on-primary-container': '#DAD7FF',
+        'light-secondary': '#58579B',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#B6B4FF',
+        'light-on-secondary-container': '#454386',
+        'light-tertiary': '#7E3000',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#A44100',
+        'light-on-tertiary-container': '#FFD2BE',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FCF8FF',
+        'light-on-background': '#1B1B24',
+        'light-surface': '#FCF8FF',
+        'light-surface-dim': '#DCD8E5',
+        'light-surface-bright': '#FCF8FF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F5F2FF',
+        'light-surface-container': '#F0ECF9',
+        'light-surface-container-high': '#EAE6F4',
+        'light-surface-container-highest': '#E4E1EE',
+        'light-on-surface': '#1B1B24',
+        'light-surface-variant': '#E3E0F4',
+        'light-on-surface-variant': '#464555',
+        'light-outline': '#777587',
+        'light-outline-variant': '#C7C4D8',
+        'light-inverse-surface': '#302F39',
+        'light-inverse-on-surface': '#F3EFFC',
+        'light-inverse-primary': '#C3C0FF',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#C3C0FF',
+        'dark-on-primary': '#1D00A5',
+        'dark-primary-container': '#4F46E5',
+        'dark-on-primary-container': '#DAD7FF',
+        'dark-secondary': '#C3C0FF',
+        'dark-on-secondary': '#2A276A',
+        'dark-secondary-container': '#413F82',
+        'dark-on-secondary-container': '#B0AEF9',
+        'dark-tertiary': '#FFB695',
+        'dark-on-tertiary': '#571F00',
+        'dark-tertiary-container': '#A44100',
+        'dark-on-tertiary-container': '#FFD2BE',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#13121B',
+        'dark-on-background': '#E4E1EE',
+        'dark-surface': '#13121B',
+        'dark-surface-dim': '#13121B',
+        'dark-surface-bright': '#393842',
+        'dark-surface-container-lowest': '#0E0D16',
+        'dark-surface-container-low': '#1B1B24',
+        'dark-surface-container': '#1F1F28',
+        'dark-surface-container-high': '#2A2933',
+        'dark-surface-container-highest': '#35343E',
+        'dark-on-surface': '#E4E1EE',
+        'dark-surface-variant': '#464555',
+        'dark-on-surface-variant': '#C7C4D8',
+        'dark-outline': '#918FA1',
+        'dark-outline-variant': '#464555',
+        'dark-inverse-surface': '#E4E1EE',
+        'dark-inverse-on-surface': '#302F39',
+        'dark-inverse-primary': '#4D44E3',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Mulish"', 'sans-serif'],
+        'headline': ['"Mulish"', 'sans-serif'],
+        'title': ['"Radio Canada Big"', 'sans-serif'],
+        'body': ['"Radio Canada Big"', 'sans-serif'],
+        'label': ['"Radio Canada Big"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['30px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg-mobile': ['24px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '32px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Mulish:wght@500;600;700&amp;family=Radio+Canada+Big:wght@400;500;600&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; } [hidden] { display: none !important; } button:focus-visible, a:focus-visible { outline: 2px solid #3525CD; outline-offset: 2px; } @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }</style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Top Navigation -->
+  <header class="w-full border-b border-light-outline-variant bg-light-surface-container-lowest">
+    <div class="max-w-[1120px] mx-auto px-gutter-md md:px-page-margin min-h-[64px] py-gutter-xs flex items-center justify-between gap-gutter-md flex-wrap">
+      <a href="../home-upload-desktop/HomeUploadDesktop.html" class="flex items-center gap-gutter-sm rounded min-w-0">
+        <span class="w-[28px] h-[28px] rounded bg-light-primary text-light-on-primary inline-flex items-center justify-center shrink-0">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">auto_awesome_mosaic</span>
+        </span>
+        <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">DocuPolish</span>
+      </a>
+
+      <nav aria-label="Workflow steps" class="hidden md:flex items-center gap-gutter-md">
+        <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">1. Upload</span>
+        <span class="text-light-outline-variant">/</span>
+        <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-low">2. Review</span>
+        <span class="text-light-outline-variant">/</span>
+        <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">3. Export</span>
+      </nav>
+
+      <button data-component-id="button-tertiary" data-component-type="button" data-component-variant="tertiary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm min-h-[36px] rounded text-light-on-surface-variant font-label text-label-lg hover:bg-light-surface-container-low hover:text-light-on-surface transition-colors duration-state-change shrink-0">
+        <span data-design-text-token="label-lg">Cancel</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Centered Processing Card -->
+  <main class="flex-1 w-full max-w-[640px] mx-auto px-gutter-md md:px-page-margin py-gutter-xl md:py-section flex flex-col justify-center gap-gutter-xl">
+
+    <section class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg md:p-gutter-xl flex flex-col gap-gutter-xl">
+
+      <!-- Document Metadata Header -->
+      <div class="flex items-start justify-between gap-gutter-md pb-gutter-lg border-b border-light-outline-variant flex-wrap">
+        <div class="flex items-start gap-gutter-md min-w-0">
+          <div class="w-[40px] h-[40px] rounded bg-light-surface-container-low border border-light-outline-variant flex items-center justify-center text-light-primary shrink-0">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">description</span>
+          </div>
+          <div class="flex flex-col gap-gutter-xs min-w-0">
+            <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Preparing your document</h1>
+            <p id="processing-meta" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums truncate">Q3_Operations_Report.docx · 2,840 words · Professional style</p>
+          </div>
+        </div>
+        <span id="processing-status-badge" data-component-id="badge-status" data-component-type="badge" data-component-variant="status" role="status" aria-live="polite" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-primary font-label text-label-md shrink-0">
+          <span data-design-text-token="label-md">In progress</span>
+        </span>
+      </div>
+
+      <!-- Error State (hidden by default) -->
+      <div id="processing-error-alert" role="alert" hidden class="rounded-md bg-light-error-container p-gutter-md flex items-center justify-between gap-gutter-md">
+        <div class="flex flex-col gap-gutter-xs">
+          <span class="font-title text-title-sm text-light-error">Couldn&#39;t finish processing</span>
+          <span class="font-body text-body-sm text-light-error">The document analysis timed out. Your file is still queued.</span>
+        </div>
+        <button id="btn-retry-processing" type="button" class="px-gutter-md py-gutter-xs rounded bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-md text-light-on-surface shrink-0">Retry</button>
+      </div>
+
+      <!-- Stage List (7 sequential stages, no fake percentages) -->
+      <ol aria-label="Processing stages" class="flex flex-col gap-gutter-sm">
+
+        <!-- Stage 1: Active initially -->
+        <li data-stage-index="0" class="flex items-center justify-between gap-gutter-md p-gutter-md rounded bg-light-surface-container-low border border-light-outline-variant transition-colors duration-state-change">
+          <div class="flex items-center gap-gutter-md min-w-0">
+            <span class="stage-icon-wrap w-[28px] h-[28px] rounded-full bg-light-primary text-light-on-primary inline-flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">description</span>
+            </span>
+            <div class="flex flex-col min-w-0">
+              <span data-design-text-token="title-sm" class="stage-title font-title text-title-sm text-light-on-surface">Reading document</span>
+              <span data-design-text-token="body-sm" class="stage-desc font-body text-body-sm text-light-on-surface-variant">Extracting sections, paragraphs, and structured tables</span>
+            </div>
+          </div>
+          <span data-design-text-token="label-md" class="stage-status font-label text-label-md text-light-primary shrink-0">Working</span>
+        </li>
+
+        <!-- Stage 2: Pending -->
+        <li data-stage-index="1" class="flex items-center justify-between gap-gutter-md py-gutter-xs transition-colors duration-state-change">
+          <div class="flex items-center gap-gutter-md min-w-0">
+            <span class="stage-icon-wrap w-[28px] h-[28px] rounded-full bg-light-surface-container text-light-on-surface-variant border border-light-outline-variant inline-flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">account_tree</span>
+            </span>
+            <div class="flex flex-col min-w-0">
+              <span data-design-text-token="title-sm" class="stage-title font-title text-title-sm text-light-on-surface-variant">Understanding content</span>
+              <span data-design-text-token="body-sm" class="stage-desc font-body text-body-sm text-light-on-surface-variant">Mapping heading hierarchy, metrics, and process steps</span>
+            </div>
+          </div>
+          <span data-design-text-token="label-md" class="stage-status font-label text-label-md text-light-on-surface-variant shrink-0">Pending</span>
+        </li>
+
+        <!-- Stage 3: Pending -->
+        <li data-stage-index="2" class="flex items-center justify-between gap-gutter-md py-gutter-xs transition-colors duration-state-change">
+          <div class="flex items-center gap-gutter-md min-w-0">
+            <span class="stage-icon-wrap w-[28px] h-[28px] rounded-full bg-light-surface-container text-light-on-surface-variant border border-light-outline-variant inline-flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">school</span>
+            </span>
+            <div class="flex flex-col min-w-0">
+              <span data-design-text-token="title-sm" class="stage-title font-title text-title-sm text-light-on-surface-variant">Applying audience-based formatting</span>
+              <span data-design-text-token="body-sm" class="stage-desc font-body text-body-sm text-light-on-surface-variant">Calibrating typography, margins, and layout complexity</span>
+            </div>
+          </div>
+          <span data-design-text-token="label-md" class="stage-status font-label text-label-md text-light-on-surface-variant shrink-0">Pending</span>
+        </li>
+
+        <!-- Stage 4: Pending -->
+        <li data-stage-index="3" class="flex items-center justify-between gap-gutter-md py-gutter-xs transition-colors duration-state-change">
+          <div class="flex items-center gap-gutter-md min-w-0">
+            <span class="stage-icon-wrap w-[28px] h-[28px] rounded-full bg-light-surface-container text-light-on-surface-variant border border-light-outline-variant inline-flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">lightbulb</span>
+            </span>
+            <div class="flex flex-col min-w-0">
+              <span data-design-text-token="title-sm" class="stage-title font-title text-title-sm text-light-on-surface-variant">Identifying visual opportunities</span>
+              <span data-design-text-token="body-sm" class="stage-desc font-body text-body-sm text-light-on-surface-variant">Matching sections with charts, diagrams, and illustrations</span>
+            </div>
+          </div>
+          <span data-design-text-token="label-md" class="stage-status font-label text-label-md text-light-on-surface-variant shrink-0">Pending</span>
+        </li>
+
+        <!-- Stage 5: Pending -->
+        <li data-stage-index="4" class="flex items-center justify-between gap-gutter-md py-gutter-xs transition-colors duration-state-change">
+          <div class="flex items-center gap-gutter-md min-w-0">
+            <span class="stage-icon-wrap w-[28px] h-[28px] rounded-full bg-light-surface-container text-light-on-surface-variant border border-light-outline-variant inline-flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">bar_chart</span>
+            </span>
+            <div class="flex flex-col min-w-0">
+              <span data-design-text-token="title-sm" class="stage-title font-title text-title-sm text-light-on-surface-variant">Creating images, charts and diagrams</span>
+              <span data-design-text-token="body-sm" class="stage-desc font-body text-body-sm text-light-on-surface-variant">Building SVG diagrams, charts, and workflow visuals</span>
+            </div>
+          </div>
+          <span data-design-text-token="label-md" class="stage-status font-label text-label-md text-light-on-surface-variant shrink-0">Pending</span>
+        </li>
+
+        <!-- Stage 6: Pending -->
+        <li data-stage-index="5" class="flex items-center justify-between gap-gutter-md py-gutter-xs transition-colors duration-state-change">
+          <div class="flex items-center gap-gutter-md min-w-0">
+            <span class="stage-icon-wrap w-[28px] h-[28px] rounded-full bg-light-surface-container text-light-on-surface-variant border border-light-outline-variant inline-flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">add_photo_alternate</span>
+            </span>
+            <div class="flex flex-col min-w-0">
+              <span data-design-text-token="title-sm" class="stage-title font-title text-title-sm text-light-on-surface-variant">Inserting visuals into the document</span>
+              <span data-design-text-token="body-sm" class="stage-desc font-body text-body-sm text-light-on-surface-variant">Placing figures, captions, and callouts into sections</span>
+            </div>
+          </div>
+          <span data-design-text-token="label-md" class="stage-status font-label text-label-md text-light-on-surface-variant shrink-0">Pending</span>
+        </li>
+
+        <!-- Stage 7: Pending -->
+        <li data-stage-index="6" class="flex items-center justify-between gap-gutter-md py-gutter-xs transition-colors duration-state-change">
+          <div class="flex items-center gap-gutter-md min-w-0">
+            <span class="stage-icon-wrap w-[28px] h-[28px] rounded-full bg-light-surface-container text-light-on-surface-variant border border-light-outline-variant inline-flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">article</span>
+            </span>
+            <div class="flex flex-col min-w-0">
+              <span data-design-text-token="title-sm" class="stage-title font-title text-title-sm text-light-on-surface-variant">Preparing document preview</span>
+              <span data-design-text-token="body-sm" class="stage-desc font-body text-body-sm text-light-on-surface-variant">Finalizing semantic hierarchy, margins, and page layout</span>
+            </div>
+          </div>
+          <span data-design-text-token="label-md" class="stage-status font-label text-label-md text-light-on-surface-variant shrink-0">Pending</span>
+        </li>
+
+      </ol>
+
+      <!-- Clean progress bar -->
+      <div class="flex flex-col gap-gutter-sm pt-gutter-md border-t border-light-outline-variant">
+        <div role="progressbar" aria-label="Document processing progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="12" class="w-full h-[4px] rounded-full bg-light-surface-container overflow-hidden">
+          <div class="h-full w-[12%] bg-light-primary rounded-full transition-[width] duration-300"></div>
+        </div>
+        <div class="flex items-center justify-between gap-gutter-md flex-wrap">
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">You can review, accept, or edit every visual in the next step.</p>
+          <div class="flex items-center gap-gutter-sm shrink-0">
+            <button id="btn-open-editor" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-xs min-h-[36px] rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-low transition-colors duration-state-change shrink-0">
+              <span data-design-text-token="label-md">Open Editor</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <div id="sr-announce" class="sr-only" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      var cancelBtn = document.querySelector('[data-component-id="button-tertiary"]');
+      var openEditorBtn = document.getElementById('btn-open-editor');
+      var stages = document.querySelectorAll('ol[aria-label="Processing stages"] > li');
+      var statusBadge = document.getElementById('processing-status-badge');
+      var progressWrap = document.querySelector('[role="progressbar"]');
+      var progressBar = progressWrap ? progressWrap.firstElementChild : null;
+      var announceEl = document.getElementById('sr-announce');
+      var metaEl = document.getElementById('processing-meta');
+      var errorAlert = document.getElementById('processing-error-alert');
+      var retryBtn = document.getElementById('btn-retry-processing');
+
+      var defaultIcons = ['description', 'account_tree', 'school', 'lightbulb', 'bar_chart', 'add_photo_alternate', 'article'];
+      var doneDescs = [
+        'Extracted 4 sections, 18 paragraphs, and 2 data tables',
+        'Mapped heading hierarchy and key operational metrics',
+        'Applied audience-aligned typography and layout rules',
+        'Found 5 spots for charts, flowcharts, and section visuals',
+        'Created SVG diagrams, charts, and workflow visuals',
+        'Inserted visuals with captions into matching sections',
+        'Finalized semantic hierarchy, margins, and page layout'
+      ];
+      var activeDescs = [
+        'Extracting sections, paragraphs, and structured tables',
+        'Mapping heading hierarchy, metrics, and process steps',
+        'Calibrating typography, margins, and layout complexity',
+        'Matching sections with charts, diagrams, and illustrations',
+        'Building SVG diagrams, charts, and workflow visuals',
+        'Placing figures, captions, and callouts into sections',
+        'Finalizing semantic hierarchy, margins, and page layout'
+      ];
+      var progressSteps = [12, 26, 40, 56, 72, 86, 95, 100];
+
+      try {
+        var style = sessionStorage.getItem('docupolish_style');
+        var file = sessionStorage.getItem('docupolish_file');
+        var aud = sessionStorage.getItem('docupolish_audience');
+        var sub = sessionStorage.getItem('docupolish_sublevel');
+        if (metaEl && (style || file || aud)) {
+          var audPart = aud ? (' · ' + aud + (sub ? ' (' + sub + ')' : '')) : '';
+          metaEl.textContent = (file || 'Q3_Operations_Report.docx') + ' · ' + (style || 'Professional') + ' style' + audPart;
+        }
+      } catch (e) {}
+
+      if (cancelBtn) {
+        cancelBtn.addEventListener('click', function () {
+          window.location.href = '../home-upload-desktop/HomeUploadDesktop.html';
+        });
+      }
+      if (openEditorBtn) {
+        openEditorBtn.addEventListener('click', function () {
+          window.location.href = '../document-editor-desktop/DocumentEditorDesktop.html';
+        });
+      }
+
+      function setStageState(idx, state) {
+        var li = stages[idx];
+        if (!li) return;
+        var iconWrap = li.querySelector('.stage-icon-wrap');
+        var icon = iconWrap ? iconWrap.querySelector('.material-symbols-outlined') : null;
+        var title = li.querySelector('.stage-title');
+        var desc = li.querySelector('.stage-desc');
+        var status = li.querySelector('.stage-status');
+
+        if (state === 'done') {
+          li.className = 'flex items-center justify-between gap-gutter-md py-gutter-xs transition-colors duration-state-change';
+          if (iconWrap) iconWrap.className = 'stage-icon-wrap w-[28px] h-[28px] rounded-full bg-success-container text-on-success-container inline-flex items-center justify-center shrink-0';
+          if (icon) icon.textContent = 'check';
+          if (title) title.className = 'stage-title font-title text-title-sm text-light-on-surface';
+          if (desc) desc.textContent = doneDescs[idx] || desc.textContent;
+          if (status) {
+            status.textContent = 'Done';
+            status.className = 'stage-status font-label text-label-md text-success shrink-0';
+          }
+        } else if (state === 'active') {
+          li.className = 'flex items-center justify-between gap-gutter-md p-gutter-md rounded bg-light-surface-container-low border border-light-outline-variant transition-colors duration-state-change';
+          if (iconWrap) iconWrap.className = 'stage-icon-wrap w-[28px] h-[28px] rounded-full bg-light-primary text-light-on-primary inline-flex items-center justify-center shrink-0';
+          if (icon) icon.textContent = defaultIcons[idx];
+          if (title) title.className = 'stage-title font-title text-title-sm text-light-on-surface';
+          if (desc) desc.textContent = activeDescs[idx] || desc.textContent;
+          if (status) {
+            status.textContent = 'Working';
+            status.className = 'stage-status font-label text-label-md text-light-primary shrink-0';
+          }
+        } else if (state === 'error') {
+          li.className = 'flex items-center justify-between gap-gutter-md p-gutter-md rounded bg-light-error-container border border-light-error transition-colors duration-state-change';
+          if (iconWrap) iconWrap.className = 'stage-icon-wrap w-[28px] h-[28px] rounded-full bg-light-error text-light-on-error inline-flex items-center justify-center shrink-0';
+          if (icon) icon.textContent = 'error';
+          if (title) title.className = 'stage-title font-title text-title-sm text-light-error';
+          if (status) {
+            status.textContent = 'Failed';
+            status.className = 'stage-status font-label text-label-md text-light-error shrink-0';
+          }
+        } else {
+          li.className = 'flex items-center justify-between gap-gutter-md py-gutter-xs transition-colors duration-state-change';
+          if (iconWrap) iconWrap.className = 'stage-icon-wrap w-[28px] h-[28px] rounded-full bg-light-surface-container text-light-on-surface-variant border border-light-outline-variant inline-flex items-center justify-center shrink-0';
+          if (icon) icon.textContent = defaultIcons[idx];
+          if (title) title.className = 'stage-title font-title text-title-sm text-light-on-surface-variant';
+          if (status) {
+            status.textContent = 'Pending';
+            status.className = 'stage-status font-label text-label-md text-light-on-surface-variant shrink-0';
+          }
+        }
+      }
+
+      function renderStep(currentStep) {
+        for (var i = 0; i < stages.length; i++) {
+          if (i < currentStep) setStageState(i, 'done');
+          else if (i === currentStep) setStageState(i, 'active');
+          else setStageState(i, 'pending');
+        }
+        var pct = progressSteps[Math.min(currentStep, progressSteps.length - 1)];
+        if (progressBar) progressBar.style.width = pct + '%';
+        if (progressWrap) progressWrap.setAttribute('aria-valuenow', String(pct));
+
+        if (currentStep >= stages.length) {
+          if (statusBadge) {
+            statusBadge.setAttribute('data-component-id', 'badge-success');
+            statusBadge.setAttribute('data-component-variant', 'success');
+            statusBadge.className = 'inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container font-label text-label-md shrink-0';
+            var lbl = statusBadge.querySelector('span');
+            if (lbl) lbl.textContent = 'Ready';
+          }
+          if (openEditorBtn) {
+            openEditorBtn.setAttribute('data-component-id', 'button-primary');
+            openEditorBtn.setAttribute('data-component-variant', 'primary');
+            openEditorBtn.className = 'inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-xs min-h-[36px] rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors duration-state-change shrink-0';
+          }
+          if (announceEl) announceEl.textContent = 'All 5 stages complete. Document is ready to edit.';
+        } else {
+          var activeTitle = stages[currentStep]?.querySelector('.stage-title')?.textContent || 'Processing';
+          if (announceEl) announceEl.textContent = activeTitle + ' in progress.';
+        }
+        try { sessionStorage.setItem('docupolish_proc_step', String(currentStep)); } catch (e) {}
+      }
+
+      var timerId = null;
+      function advanceFrom(step) {
+        if (timerId) clearTimeout(timerId);
+        renderStep(step);
+        if (step < stages.length) {
+          timerId = setTimeout(function () {
+            advanceFrom(step + 1);
+          }, 950);
+        }
+      }
+
+      if (retryBtn) {
+        retryBtn.addEventListener('click', function () {
+          if (errorAlert) errorAlert.hidden = true;
+          var saved = 0;
+          try { saved = parseInt(sessionStorage.getItem('docupolish_proc_step') || '0', 10) || 0; } catch (e) {}
+          advanceFrom(Math.min(saved, stages.length - 1));
+        });
+      }
+
+      var initialStep = 0;
+      try {
+        var stored = sessionStorage.getItem('docupolish_proc_step');
+        if (stored !== null) {
+          var parsed = parseInt(stored, 10);
+          if (!isNaN(parsed) && parsed >= 0 && parsed <= stages.length) initialStep = parsed;
+        }
+      } catch (e) {}
+
+      advanceFrom(initialStep);
+    })();
+  </script>
+
+
+
+</body></html>

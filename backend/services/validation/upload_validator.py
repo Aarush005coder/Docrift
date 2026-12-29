@@ -11,6 +11,7 @@ import defusedxml.ElementTree as DefusedET
 import filetype
 from django.conf import settings
 from PIL import Image, ImageOps
+from pypdf import PdfReader
 
 from config.exceptions import DocuPolishError
 
@@ -19,6 +20,8 @@ ALLOWED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 ALLOWED_IMAGE_MIMES = {"image/png", "image/jpeg", "image/webp"}
 MAX_ZIP_ENTRIES = 1000
 MAX_COMPRESSION_RATIO = 100
+MAX_PDF_PAGES = 250
+_UNSAFE_PDF_ACTIONS = {"/JavaScript", "/JS", "/Launch", "/RichMedia", "/SubmitForm", "/ImportData"}
 
 Image.MAX_IMAGE_PIXELS = 25_000_000
 
@@ -139,6 +142,106 @@ def _validate_docx_archive(data: bytes) -> None:
             )
 
 
+def _pdf_obj_has_unsafe_action(obj: object, visited: set[int] | None = None, depth: int = 0) -> bool:
+    """Inspect resolved PDF catalog/action objects for embedded JavaScript or Launch actions."""
+    if depth > 6:
+        return False
+    if visited is None:
+        visited = set()
+    try:
+        resolved = obj.get_object() if hasattr(obj, "get_object") else obj
+    except Exception:
+        return False
+    obj_id = id(resolved)
+    if obj_id in visited:
+        return False
+    visited.add(obj_id)
+
+    if isinstance(resolved, dict):
+        action_type = str(resolved.get("/S", ""))
+        if action_type in _UNSAFE_PDF_ACTIONS:
+            return True
+        for key in ("/JS", "/JavaScript", "/Launch"):
+            if key in resolved:
+                return True
+        for key in ("/OpenAction", "/AA", "/A", "/Names", "/Next"):
+            if key in resolved and _pdf_obj_has_unsafe_action(resolved[key], visited, depth + 1):
+                return True
+    elif isinstance(resolved, (list, tuple)):
+        for item in resolved[:40]:
+            if _pdf_obj_has_unsafe_action(item, visited, depth + 1):
+                return True
+    return False
+
+
+def _validate_pdf_structure(data: bytes) -> None:
+    """Verify PDF parses cleanly, is not encrypted, stays within page bounds, and lacks scripts."""
+    try:
+        reader = PdfReader(io.BytesIO(data), strict=False)
+    except Exception as exc:
+        raise DocuPolishError(
+            "The uploaded PDF file is corrupted or unreadable.",
+            code="corrupt_pdf",
+            status_code=400,
+        ) from exc
+
+    if reader.is_encrypted:
+        raise DocuPolishError(
+            "Password-protected PDF files are not supported.",
+            code="encrypted_pdf_rejected",
+            status_code=400,
+        )
+
+    try:
+        root = reader.trailer.get("/Root")
+        if root is not None and _pdf_obj_has_unsafe_action(root):
+            raise DocuPolishError(
+                "PDF files containing embedded scripts or launch actions are rejected for security.",
+                code="unsafe_pdf_action",
+                status_code=400,
+            )
+    except DocuPolishError:
+        raise
+    except Exception:
+        pass
+
+    try:
+        page_count = len(reader.pages)
+    except Exception as exc:
+        raise DocuPolishError(
+            "The uploaded PDF structure could not be read.",
+            code="corrupt_pdf",
+            status_code=400,
+        ) from exc
+
+    if page_count == 0:
+        raise DocuPolishError(
+            "The uploaded PDF contains no pages.",
+            code="empty_pdf_pages",
+            status_code=400,
+        )
+    if page_count > MAX_PDF_PAGES:
+        raise DocuPolishError(
+            f"PDF exceeds the maximum supported limit of {MAX_PDF_PAGES} pages.",
+            code="pdf_too_many_pages",
+            status_code=400,
+        )
+
+    for page in reader.pages[: min(page_count, 30)]:
+        try:
+            annots = page.get("/Annots")
+            if annots and _pdf_obj_has_unsafe_action(annots):
+                raise DocuPolishError(
+                    "PDF annotations with embedded scripts or launch actions are rejected for security.",
+                    code="unsafe_pdf_action",
+                    status_code=400,
+                )
+        except DocuPolishError:
+            raise
+        except Exception:
+            continue
+
+
 def _validate_txt_content(data: bytes) -> None:
     if not data.strip():
         raise DocuPolishError(
@@ -173,7 +276,7 @@ def validate_document_upload(filename: str, data: bytes) -> ValidatedDocumentUpl
     ext = Path(filename).suffix.lower()
     if ext not in ALLOWED_DOC_EXTS:
         raise DocuPolishError(
-            "Unsupported file type. Upload a .docx or .txt document.",
+            "Unsupported file type. Upload a .docx, .pdf, or .txt document.",
             code="unsupported_file_type",
             status_code=400,
         )
@@ -225,6 +328,7 @@ def validate_document_upload(filename: str, data: bytes) -> ValidatedDocumentUpl
                 code="invalid_pdf_magic",
                 status_code=400,
             )
+        _validate_pdf_structure(data)
         return ValidatedDocumentUpload(
             filename=Path(filename).name,
             extension=ext,

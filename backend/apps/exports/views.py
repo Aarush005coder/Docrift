@@ -17,19 +17,28 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import User
-from apps.documents.models import Document
+from apps.documents.activity import record_activity
+from apps.documents.models import ActivityLog, Document
 from apps.exports.models import ExportJob
 from config.exceptions import DocuPolishError
 from config.permissions import IsObjectOwner
 from services.document_generation.docx_exporter import (
     build_pre_export_checklist,
     export_document_to_docx_bytes,
+    resolve_expected_section_dimensions_mm,
 )
 from services.pdf_conversion.libreoffice import (
     convert_docx_bytes_to_pdf,
     resolve_libreoffice_binary,
+    validate_pdf_bytes,
 )
-from services.storage import get_storage_path, sanitize_filename, write_bytes
+from services.storage import (
+    generate_signed_download_url,
+    open_storage_file,
+    sanitize_filename,
+    storage_exists,
+    write_bytes,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +99,8 @@ def execute_export_job(export_id: str) -> None:
             out_name = f"{safe_base}_Polished.docx"
         else:
             out_bytes = convert_docx_bytes_to_pdf(docx_bytes, base_name="export")
+            expected_dims = resolve_expected_section_dimensions_mm(doc, version)
+            validate_pdf_bytes(out_bytes, expected_dimensions_mm=expected_dims)
             ext = ".pdf"
             out_name = f"{safe_base}_Polished.pdf"
 
@@ -108,6 +119,17 @@ def execute_export_job(export_id: str) -> None:
                 "finished_at",
             ]
         )
+        record_activity(
+            job.owner,
+            ActivityLog.ActivityType.DOCUMENT_EXPORTED,
+            f"Exported '{doc.title}' as {job.export_format.upper()}",
+            document=doc,
+            metadata={
+                "export_format": job.export_format,
+                "version_number": job.version_number,
+                "filename": job.output_filename,
+            },
+        )
     except DocuPolishError as exc:
         job.status = ExportJob.Status.FAILED
         job.error_code = exc.error_code
@@ -123,7 +145,7 @@ def execute_export_job(export_id: str) -> None:
         job.save(update_fields=["status", "error_code", "error_message", "finished_at"])
 
 
-@task()
+@task(retries=2, retry_delay=10)
 def run_export_job_task(export_id: str) -> None:
     execute_export_job(export_id)
 
@@ -178,6 +200,15 @@ class DocumentExportCreateListView(APIView):
         if not latest:
             raise DocuPolishError("Document has no content to export.", code="no_content")
 
+        # Idempotent deduplication: reuse active queued/running job for same version & format
+        active_job = doc.export_jobs.filter(
+            version_number=latest.version_number,
+            export_format=fmt,
+            status__in=[ExportJob.Status.QUEUED, ExportJob.Status.RUNNING],
+        ).first()
+        if active_job:
+            return Response(ExportJobSerializer(active_job).data, status=status.HTTP_202_ACCEPTED)
+
         warnings = build_pre_export_checklist(doc, latest)
         job = ExportJob.objects.create(
             document=doc,
@@ -204,13 +235,14 @@ class ExportStatusView(APIView):
 class ExportDownloadView(APIView):
     permission_classes = [IsAuthenticated, IsObjectOwner]
 
-    def get(self, request: Request, export_id: str) -> FileResponse:
+    def get(self, request: Request, export_id: str) -> FileResponse | Response:
+        from django.http import HttpResponseRedirect
+
         job = get_object_or_404(ExportJob, pk=export_id)
         self.check_object_permissions(request, job)
         if job.status != ExportJob.Status.COMPLETED or not job.output_storage_key:
             raise DocuPolishError("Export file is not ready yet.", code="export_not_ready")
-        path = get_storage_path(job.output_storage_key)
-        if not path.exists():
+        if not storage_exists(job.output_storage_key):
             raise Http404("Exported file missing.")
 
         mime = (
@@ -218,8 +250,17 @@ class ExportDownloadView(APIView):
             if job.export_format == ExportJob.Format.PDF
             else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         )
+        if request.query_params.get("redirect") == "1":
+            signed = generate_signed_download_url(
+                job.output_storage_key,
+                filename=job.output_filename or f"export.{job.export_format}",
+                content_type=mime,
+            )
+            if signed:
+                return HttpResponseRedirect(signed)
+
         resp = FileResponse(
-            path.open("rb"),
+            open_storage_file(job.output_storage_key),
             as_attachment=True,
             filename=job.output_filename or f"export.{job.export_format}",
             content_type=mime,

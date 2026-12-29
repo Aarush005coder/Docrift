@@ -2,22 +2,57 @@
 
 from __future__ import annotations
 
+import re
+from typing import Any
+
 import pytest
+from django.core import mail
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 
 
 @pytest.mark.django_db
-def test_register_login_me_logout_flow() -> None:
+def test_register_login_me_logout_flow(settings: Any) -> None:
+    settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+    mail.outbox = []
     client = APIClient()
     reg = client.post(
         "/api/auth/register/",
-        {"email": "Alice@Example.com", "password": "StrongPassword123!", "full_name": "Alice"},
+        {
+            "email": "Alice@Example.com",
+            "password": "StrongPassword123!",
+            "confirm_password": "StrongPassword123!",
+            "full_name": "Alice",
+            "accept_terms": True,
+        },
         format="json",
     )
     assert reg.status_code == 201
-    assert reg.json()["user"]["email"] == "alice@example.com"
+    assert reg.json()["requires_verification"] is True
+    assert client.get("/api/auth/me/").status_code in (401, 403)
+
+    unverified_login = client.post(
+        "/api/auth/login/",
+        {"email": "alice@example.com", "password": "StrongPassword123!"},
+        format="json",
+    )
+    assert unverified_login.status_code == 403
+    assert unverified_login.json()["code"] == "email_not_verified"
+
+    assert len(mail.outbox) == 1
+    otp_match = re.search(r"\b(\d{6})\b", str(mail.outbox[0].body))
+    assert otp_match is not None
+
+    verify = client.post(
+        "/api/auth/verify-otp/",
+        {"email": "alice@example.com", "otp": otp_match.group(1), "purpose": "register"},
+        format="json",
+    )
+    assert verify.status_code == 200
+    assert verify.json()["verified"] is True
+    assert verify.json()["user"]["email"] == "alice@example.com"
+    assert verify.json()["user"]["email_verified"] is True
 
     me = client.get("/api/auth/me/")
     assert me.status_code == 200
@@ -37,7 +72,7 @@ def test_register_login_me_logout_flow() -> None:
 
     ok = client.post(
         "/api/auth/login/",
-        {"email": "alice@example.com", "password": "StrongPassword123!"},
+        {"email": "alice@example.com", "password": "StrongPassword123!", "remember_me": True},
         format="json",
     )
     assert ok.status_code == 200

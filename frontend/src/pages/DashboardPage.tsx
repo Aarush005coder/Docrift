@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { FileText, Plus } from 'lucide-react';
 import { AppHeader } from '../components/layout/AppHeader';
+import { EnhanceWithAIButton, resolveEnhanceWithAIDisabledReason } from '../components/ai/EnhanceWithAIButton';
 import { Badge, Button, ConfirmDialog, StatusBanner } from '../components/common/StitchPrimitives';
 import { useAuth } from '../features/auth/AuthProvider';
 import { apiRequest } from '../services/apiClient';
+import { useAIReviewStore } from '../store/aiReviewStore';
 import type { DocumentSummary } from '../types/docupolish';
 
 export function DashboardPage() {
@@ -81,9 +84,7 @@ export function DashboardPage() {
             to="/"
             className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs min-h-[36px] rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              add
-            </span>
+            <Plus className="w-4 h-4" aria-hidden="true" />
             <span>New Document</span>
           </Link>
         }
@@ -113,6 +114,7 @@ export function DashboardPage() {
               className="rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-gutter-xs font-label text-label-md text-light-on-surface"
             >
               <option value="-updated_at">Recently updated</option>
+              <option value="-last_opened_at">Recently opened</option>
               <option value="title">Title (A-Z)</option>
               <option value="-created_at">Newest created</option>
             </select>
@@ -147,16 +149,14 @@ export function DashboardPage() {
           </div>
         ) : docs.length === 0 ? (
           <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-xl text-center flex flex-col items-center gap-gutter-md">
-            <span className="material-symbols-outlined text-[32px] text-light-on-surface-variant">
-              description
-            </span>
+            <FileText className="w-8 h-8 text-light-on-surface-variant" aria-hidden="true" />
             <h2 className="font-title text-title-md text-light-on-surface">
               {showTrash ? 'Trash is empty' : 'No documents yet'}
             </h2>
             <p className="font-body text-body-sm text-light-on-surface-variant max-w-md">
               {showTrash
                 ? 'Deleted documents appear here for recovery.'
-                : 'Upload a DOCX or TXT file, paste text, or try the built-in sample report.'}
+                : 'Upload a DOCX, PDF, or TXT file, paste text, or try the built-in sample report.'}
             </p>
             {!showTrash && (
               <Button onClick={() => navigate('/')}>Upload Your First Document</Button>
@@ -213,6 +213,15 @@ export function DashboardPage() {
                     {doc.word_count.toLocaleString()} words · v{doc.current_version} ·{' '}
                     {doc.theme?.name || 'Professional'}
                   </p>
+                  {doc.last_opened_at && (
+                    <p className="font-body text-[11px] text-light-on-surface-variant">
+                      Last opened{' '}
+                      {new Date(doc.last_opened_at).toLocaleDateString(undefined, {
+                        month: 'short',
+                        day: 'numeric',
+                      })}
+                    </p>
+                  )}
                 </div>
 
                 <footer className="flex flex-wrap items-center justify-between gap-gutter-xs pt-gutter-sm border-t border-light-outline-variant">
@@ -236,7 +245,30 @@ export function DashboardPage() {
                       >
                         {doc.status === 'processing' ? 'View Status' : 'Open Editor'}
                       </Link>
-                      <div className="flex items-center gap-gutter-xs">
+                      <div className="flex flex-wrap items-center gap-gutter-xs">
+                        <EnhanceWithAIButton
+                          size="sm"
+                          variant="secondary"
+                          ariaLabel={`Enhance with AI: ${doc.title}`}
+                          disabled={
+                            resolveEnhanceWithAIDisabledReason({
+                              isDocumentEmpty: doc.word_count === 0,
+                              extractionFailed: doc.status === 'failed',
+                              isEnhanceMyDocRunning: doc.status === 'processing',
+                            }).disabled
+                          }
+                          disabledReason={
+                            resolveEnhanceWithAIDisabledReason({
+                              isDocumentEmpty: doc.word_count === 0,
+                              extractionFailed: doc.status === 'failed',
+                              isEnhanceMyDocRunning: doc.status === 'processing',
+                            }).reason
+                          }
+                          onClick={() => {
+                            useAIReviewStore.getState().requestAutoStartFromNavigation(doc.id);
+                            navigate(`/documents/${doc.id}/editor?ai_review=1`);
+                          }}
+                        />
                         <Button
                           size="sm"
                           variant="tertiary"

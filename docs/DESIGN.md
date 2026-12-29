@@ -1,6 +1,6 @@
 # DocuPolish — Design System (`Stitch` Source of Truth)
 
-Derived directly from Stitch project **`DocuPolish AI Document Enhancer`** (`projects/4954556686077802485`), its design system (`assets/canvas_node_node_1680140556069189819`), and `stitch-export/stitch_docupolish_ai_document_enhancer/docupolish_design_system.md`.
+Derived directly from Stitch project **`DocuPolish AI Document Enhancer`** (`projects/4954556686077802485`), its design system (`assets/canvas_node_node_1680140556069189819`), and the latest export in `stitch-export/stitch_docupolish_ai_document_enhancer/stitch_docupolish_ai_document_enhancer/docupolish_design_system.md` (note: `stitch-export/latest-export` is not present on disk; the nested export serves as the active Stitch design reference).
 
 ## 1. Visual Philosophy & Voice
 
@@ -47,6 +47,7 @@ Defined in `docupolish_design_system.md` (`#13121B` surface, `#0E0D16` lowest, `
 - **Radius:** `sm: 4px` (badges, paper sheet), `DEFAULT: 8px` (buttons, inputs), `md: 12px` (cards, dropzones, panels), `lg: 16px`, `full: 9999px` (pills).
 - **Elevation:** Flat tonal stepping + `1px` `outline-variant` borders; only the document paper sheet uses `0 4px 24px rgba(27, 27, 36, 0.06)`.
 - **Motion:** `state-change`: `120ms ease-out`; `surface-enter`: `220ms cubic-bezier(0.2, 0, 0, 1)`. Respect `prefers-reduced-motion: reduce`.
+- **Keyboard Focus & Scroll Containers (`frontend/src/styles/tokens.css`):** Explicit `2px solid #3525CD` (`outline-offset: 2px`) focus rings across interactive elements and `[tabindex='0']` scroll regions; independent fixed-viewport `.sidebar-scroll` (thin thumb revealed on hover/focus) and `.center-scroll` (`overscroll-behavior: contain`) containers for the Export workspace.
 
 ## 5. Chart Color-Blind-Safe Palette
 

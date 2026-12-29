@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
 
 from django.db import transaction
 from django.shortcuts import get_object_or_404
@@ -23,6 +22,12 @@ from schemas.document import DocumentBlockSchema
 from schemas.suggestions import SuggestionCandidateSchema
 from services.chart_generation.renderer import render_chart_assets
 from services.diagram_generation.renderer import render_diagram_assets
+from services.document_generation.auto_enhancer import (
+    insert_block_relative as _insert_block_relative,
+)
+from services.document_generation.auto_enhancer import (
+    suggestion_to_block as _suggestion_to_block,
+)
 from services.validation.grounding import verify_suggestion_grounding
 
 
@@ -62,106 +67,6 @@ class VisualSuggestionSerializer(serializers.ModelSerializer[VisualSuggestion]):
         return f"/api/visuals/{gv.id}/preview/" if gv else None
 
 
-def _suggestion_to_block(
-    sug: VisualSuggestion,
-    doc: Document,
-    edited_content: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Convert a grounded VisualSuggestion into a canonical DocumentBlock dict."""
-    visual_content = dict(edited_content or sug.visual_content)
-    accent = str((doc.preferences_json or {}).get("accent_color") or "#3525CD")
-    block_uuid = str(uuid.uuid4())
-
-    if sug.visual_type == "chart":
-        rendered = render_chart_assets(visual_content, accent_hex=accent)
-        gv, _ = GeneratedVisual.objects.update_or_create(
-            suggestion=sug,
-            defaults={
-                "document": doc,
-                "visual_type": "chart",
-                "spec_json": visual_content,
-                "svg_storage_key": rendered.svg_storage_key,
-                "png_storage_key": rendered.png_storage_key,
-                "spec_hash": rendered.spec_hash,
-            },
-        )
-        return {
-            "id": block_uuid,
-            "type": "chart",
-            "text": visual_content.get("title", sug.title),
-            "caption": f"Figure — {visual_content.get('title', sug.title)}",
-            "alt_text": visual_content.get("title", sug.title),
-            "source_block_id": sug.source_block_ids[0] if sug.source_block_ids else None,
-            "origin": "ai_suggestion",
-            "visual_id": str(gv.id),
-            "visual_spec": visual_content,
-        }
-
-    if sug.visual_type in ("flowchart", "diagram", "timeline"):
-        rendered_d = render_diagram_assets(visual_content, accent_hex=accent)
-        spec_with_mmd = {**visual_content, "mermaid_code": rendered_d.mermaid_code}
-        gv, _ = GeneratedVisual.objects.update_or_create(
-            suggestion=sug,
-            defaults={
-                "document": doc,
-                "visual_type": sug.visual_type,
-                "spec_json": spec_with_mmd,
-                "svg_storage_key": rendered_d.svg_storage_key,
-                "png_storage_key": rendered_d.png_storage_key,
-                "spec_hash": rendered_d.spec_hash,
-            },
-        )
-        return {
-            "id": block_uuid,
-            "type": sug.visual_type,
-            "text": visual_content.get("title", sug.title),
-            "caption": f"Diagram — {visual_content.get('title', sug.title)}",
-            "alt_text": visual_content.get("title", sug.title),
-            "source_block_id": sug.source_block_ids[0] if sug.source_block_ids else None,
-            "origin": "ai_suggestion",
-            "visual_id": str(gv.id),
-            "visual_spec": spec_with_mmd,
-        }
-
-    if sug.visual_type == "table":
-        return {
-            "id": block_uuid,
-            "type": "table",
-            "text": visual_content.get("title", sug.title),
-            "rows": visual_content.get("rows", []),
-            "has_header": True,
-            "source_block_id": sug.source_block_ids[0] if sug.source_block_ids else None,
-            "origin": "ai_suggestion",
-        }
-
-    # Callout / visual_summary
-    return {
-        "id": block_uuid,
-        "type": "callout",
-        "text": str(visual_content.get("text", sug.recommendation_reason)),
-        "callout_kind": str(visual_content.get("callout_kind", "summary")),
-        "caption": str(visual_content.get("title", sug.title)),
-        "source_block_id": sug.source_block_ids[0] if sug.source_block_ids else None,
-        "origin": "ai_suggestion",
-    }
-
-
-def _insert_block_relative(
-    blocks: list[dict[str, Any]],
-    new_block: dict[str, Any],
-    insertion_position: dict[str, Any],
-) -> None:
-    anchor_id = insertion_position.get("anchor_block_id")
-    placement = insertion_position.get("placement", "after")
-    if anchor_id:
-        for idx, b in enumerate(blocks):
-            if b.get("id") == anchor_id:
-                insert_at = idx if placement == "before" else idx + 1
-                blocks.insert(insert_at, new_block)
-                return
-    blocks.append(new_block)
-
-
 class DocumentSuggestionListView(APIView):
     permission_classes = [IsAuthenticated, IsObjectOwner]
 
@@ -198,10 +103,16 @@ class SuggestionAcceptView(APIView):
 
         req_data = request.data if isinstance(request.data, dict) else {}
         edited_content = req_data.get("edited_visual_content")
+        edited_title = str(req_data.get("edited_title") or "").strip()
         insertion_pos: dict[str, str] = dict(req_data.get("insertion_position") or sug.insertion_position or {})
 
         content_copy = dict(latest.content_json)
         blocks = list(content_copy.get("blocks", []))
+
+        if edited_title:
+            sug.title = edited_title[:255]
+            if isinstance(sug.visual_content, dict):
+                edited_content = {**(edited_content or sug.visual_content), "title": sug.title}
 
         # Verify grounding again if edited
         if edited_content:

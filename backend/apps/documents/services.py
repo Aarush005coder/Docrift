@@ -15,6 +15,7 @@ from apps.documents.models import Document, DocumentBlock, DocumentTheme, Docume
 from apps.visuals.models import UploadedAsset
 from config.exceptions import DocuPolishError
 from schemas.document import DocumentContentSchema
+from services.analysis.audience_profiles import normalize_audience_profile
 from services.extraction.extractor import (
     ExtractionResult,
     document_content_to_dict,
@@ -92,8 +93,12 @@ def rebuild_block_index(version: DocumentVersion) -> list[DocumentBlock]:
     blocks_data = version.content_json.get("blocks", [])
     created: list[DocumentBlock] = []
     for idx, blk in enumerate(blocks_data):
-        blk_uuid = blk.get("id") or str(uuid.uuid4())
-        blk["id"] = blk_uuid
+        raw_blk_id = str(blk.get("id") or "")
+        try:
+            parsed_blk_uuid = uuid.UUID(raw_blk_id) if raw_blk_id else uuid.uuid4()
+        except ValueError:
+            parsed_blk_uuid = uuid.uuid5(uuid.NAMESPACE_DNS, raw_blk_id)
+        blk["id"] = str(parsed_blk_uuid)
         text_parts = [str(blk.get("text", ""))]
         if blk.get("items"):
             text_parts.extend(str(item) for item in blk["items"])
@@ -108,7 +113,7 @@ def rebuild_block_index(version: DocumentVersion) -> list[DocumentBlock]:
 
         created.append(
             DocumentBlock(
-                block_uuid=uuid.UUID(blk_uuid),
+                block_uuid=parsed_blk_uuid,
                 document=version.document,
                 version=version,
                 position=idx,
@@ -134,27 +139,36 @@ def _persist_extraction(
     """Persist extracted blocks, any embedded DOCX images, and create immutable v1."""
     content_dict = document_content_to_dict(extraction.content)
 
-    # Store any images extracted from DOCX into private UploadedAsset storage
+    # Store any images extracted from DOCX/PDF into private UploadedAsset storage
+    failed_image_ids: set[str] = set()
     for ext_img in extraction.extracted_images:
-        sanitized = validate_and_sanitize_image(ext_img.filename, ext_img.data)
-        storage_key, _ = write_bytes("assets", sanitized.extension, sanitized.data)
-        asset = UploadedAsset.objects.create(
-            document=document,
-            owner=owner,
-            original_filename=sanitized.filename,
-            mime_type=sanitized.mime_type,
-            storage_key=storage_key,
-            width_px=sanitized.width_px,
-            height_px=sanitized.height_px,
-            file_size_bytes=sanitized.size_bytes,
-            alt_text=ext_img.alt_text,
-            caption=ext_img.caption,
-            exif_stripped=True,
-        )
-        for blk in content_dict.get("blocks", []):
-            if blk.get("id") == ext_img.placeholder_block_id:
-                blk["asset_id"] = str(asset.id)
-                blk.setdefault("meta", {})["asset_filename"] = asset.original_filename
+        try:
+            sanitized = validate_and_sanitize_image(ext_img.filename, ext_img.data)
+            storage_key, _ = write_bytes("assets", sanitized.extension, sanitized.data)
+            asset = UploadedAsset.objects.create(
+                document=document,
+                owner=owner,
+                original_filename=sanitized.filename,
+                mime_type=sanitized.mime_type,
+                storage_key=storage_key,
+                width_px=sanitized.width_px,
+                height_px=sanitized.height_px,
+                file_size_bytes=sanitized.size_bytes,
+                alt_text=ext_img.alt_text,
+                caption=ext_img.caption,
+                exif_stripped=True,
+            )
+            for blk in content_dict.get("blocks", []):
+                if blk.get("id") == ext_img.placeholder_block_id:
+                    blk["asset_id"] = str(asset.id)
+                    blk.setdefault("meta", {})["asset_filename"] = asset.original_filename
+        except Exception:
+            if ext_img.placeholder_block_id:
+                failed_image_ids.add(ext_img.placeholder_block_id)
+    if failed_image_ids:
+        content_dict["blocks"] = [
+            blk for blk in content_dict.get("blocks", []) if blk.get("id") not in failed_image_ids
+        ]
 
     version = DocumentVersion.objects.create(
         document=document,
@@ -185,17 +199,68 @@ def create_document_from_text_or_sample(
     preferences: dict[str, Any] | None = None,
 ) -> Document:
     prefs_obj, _ = UserPreference.objects.get_or_create(user=owner)
-    merged_prefs = {
+    doc_defaults = prefs_obj.document_defaults_json if isinstance(prefs_obj.document_defaults_json, dict) else {}
+    gen_settings = prefs_obj.general_settings_json if isinstance(prefs_obj.general_settings_json, dict) else {}
+    merged_prefs: dict[str, Any] = {
         "style": prefs_obj.default_style,
         "audience": prefs_obj.default_audience,
-        "density": prefs_obj.default_density,
-        "page_size": prefs_obj.default_page_size,
+        "density": doc_defaults.get("visual_density") or prefs_obj.default_density,
+        "page_size": doc_defaults.get("page_size") or prefs_obj.default_page_size,
+        "page_margins": doc_defaults.get("page_margins") or "standard",
         "allowed_visual_types": prefs_obj.allowed_visual_types,
         "ai_mode": prefs_obj.ai_mode,
+        "auto_enhance": gen_settings.get("default_processing_mode", "auto") == "auto",
         "accent_color": "#3525CD",
     }
+    if doc_defaults:
+        merged_prefs["formatting_settings"] = {
+            "style": prefs_obj.default_style,
+            "default_font_family": doc_defaults.get("default_font_family", "Radio Canada Big"),
+            "heading_font_family": doc_defaults.get("heading_font_family", "Mulish"),
+            "body_font_size_pt": doc_defaults.get("body_font_size_pt", 11),
+            "heading_color": doc_defaults.get("heading_color", "#1B1B24"),
+            "default_line_height": doc_defaults.get("line_spacing", 1.35),
+            "paragraph_spacing_pt": doc_defaults.get("paragraph_spacing_pt", 8),
+            "page_size": doc_defaults.get("page_size", prefs_obj.default_page_size),
+            "custom_page_width_mm": doc_defaults.get("custom_page_width_mm", 210),
+            "custom_page_height_mm": doc_defaults.get("custom_page_height_mm", 297),
+            "page_margins": doc_defaults.get("page_margins", "standard"),
+            "custom_margins_mm": doc_defaults.get(
+                "custom_margins_mm", {"top": 20, "bottom": 20, "left": 20, "right": 20}
+            ),
+        }
+        merged_prefs["document_defaults"] = dict(doc_defaults)
+    if prefs_obj.audience_profile_json:
+        merged_prefs["audience_profile"] = prefs_obj.audience_profile_json
     if preferences:
         merged_prefs.update({k: v for k, v in preferences.items() if v is not None})
+
+    raw_aud = merged_prefs.get("audience_profile")
+    aud_keys = (
+        "audience_type",
+        "class_level",
+        "stream",
+        "academic_field",
+        "professional_document_type",
+    )
+    if isinstance(raw_aud, dict) or any(k in merged_prefs for k in aud_keys):
+        aud_input = raw_aud if isinstance(raw_aud, dict) else merged_prefs
+        norm_aud = normalize_audience_profile(aud_input)
+        fp = norm_aud["formatting_profile"]
+        merged_prefs["audience_profile"] = norm_aud
+        merged_prefs["audience"] = norm_aud["audience_label"]
+        merged_prefs["audience_type"] = norm_aud["audience_type"]
+        merged_prefs["class_level"] = norm_aud["class_level"]
+        merged_prefs["stream"] = norm_aud["stream"]
+        merged_prefs["academic_field"] = norm_aud["academic_field"]
+        merged_prefs["professional_document_type"] = norm_aud["professional_document_type"]
+        merged_prefs["complexity_level"] = fp["complexity_level"]
+        merged_prefs["text_density"] = fp["text_density"]
+        merged_prefs.setdefault("density", fp["visual_density"])
+        merged_prefs.setdefault("body_font_size", fp["body_font_size"])
+        merged_prefs.setdefault("section_spacing", fp["section_spacing"])
+        merged_prefs.setdefault("heading_scale", fp["heading_scale"])
+        merged_prefs.setdefault("line_height", fp["line_height"])
 
     theme = ensure_default_theme(str(merged_prefs.get("style", "professional")))
 
@@ -270,7 +335,31 @@ def ingest_uploaded_file(document: Document, owner: User, filename: str, data: b
     if validated.source_type == "docx":
         extraction = extract_docx_bytes(validated.data, filename=validated.filename)
     elif validated.source_type == "pdf":
-        extraction = extract_pdf_bytes(validated.data, filename=validated.filename)
+        prefs = dict(document.preferences_json or {})
+        preferred_ocr_lang = str(prefs.get("ocr_language") or "auto")
+        extraction = extract_pdf_bytes(
+            validated.data,
+            filename=validated.filename,
+            ocr_language=preferred_ocr_lang,
+        )
+        prefs["source_pdf_metadata"] = {
+            "original_filename": validated.filename,
+            "file_size_bytes": validated.size_bytes,
+            "page_count": extraction.import_report.page_count,
+            "page_dimensions_mm": extraction.import_report.page_dimensions_mm[:10],
+            "is_scanned": extraction.import_report.is_scanned,
+            "ocr_used": extraction.import_report.ocr_used,
+            "ocr_available": extraction.import_report.ocr_available,
+            "scanned_page_count": extraction.import_report.scanned_page_count,
+            "ocr_page_count": extraction.import_report.ocr_page_count,
+            "ocr_pages": extraction.import_report.ocr_pages[:25],
+            "ocr_languages_used": extraction.import_report.ocr_languages_used,
+            "ocr_status": extraction.import_report.ocr_status,
+            "multi_column_suspected": extraction.import_report.multi_column_suspected,
+            "source_pdf_preserved": True,
+        }
+        document.preferences_json = prefs
+        document.save(update_fields=["preferences_json", "updated_at"])
     else:
         text = validated.data.decode("utf-8", errors="replace")
         extraction = extract_plain_text(text, title=document.title, source_type="txt")

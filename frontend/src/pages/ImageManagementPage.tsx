@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, ImageOff, ImagePlus, Images } from 'lucide-react';
 import { Badge, Button, ConfirmDialog, StatusBanner } from '../components/common/StitchPrimitives';
-import { apiRequest, ApiError } from '../services/apiClient';
+import { apiRequest, ApiError, resolveApiUrl } from '../services/apiClient';
 import type { DocumentContent, DocumentSummary, UploadedAsset } from '../types/docupolish';
 
 export function ImageManagementPage() {
@@ -101,22 +102,29 @@ export function ImageManagementPage() {
 
   return (
     <div className="min-h-screen bg-light-surface flex flex-col">
-      <header className="w-full border-b border-light-outline-variant bg-light-surface-container-lowest">
-        <div className="max-w-[1120px] mx-auto px-gutter-md md:px-page-margin h-[56px] md:h-[64px] flex items-center justify-between gap-gutter-md">
-          <div className="flex items-center gap-gutter-md min-w-0">
+      <header className="w-full border-b border-light-outline-variant bg-light-surface-container-lowest/95 backdrop-blur-sm sticky top-0 z-20 shrink-0">
+        <div className="max-w-[1280px] mx-auto px-3 sm:px-6 h-[56px] md:h-[64px] flex items-center justify-between gap-2 sm:gap-4 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+            <Link
+              to="/"
+              aria-label="Docrift Home"
+              className="hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-md hover:bg-light-surface-container-low shrink-0"
+            >
+              <img src="/docrift-logo.png" alt="Docrift logo" className="w-6 h-6 object-contain" />
+            </Link>
             <Link
               to={`/documents/${id}/editor`}
-              className="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded text-light-on-surface-variant hover:bg-light-surface-container-low"
+              aria-label="Back to Editor"
+              className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-md border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface shrink-0 whitespace-nowrap"
             >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                arrow_back
-              </span>
-              <span className="font-label text-label-md">Back to Editor</span>
+              <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="font-label text-label-md hidden sm:inline">Back to Editor</span>
+              <span className="font-label text-label-md sm:hidden">Editor</span>
             </Link>
-            <span className="h-[20px] w-[1px] bg-light-outline-variant hidden sm:inline" />
-            <span className="font-title text-title-md text-light-on-surface truncate">
+            <span className="h-[20px] w-[1px] bg-light-outline-variant hidden sm:inline shrink-0" />
+            <h1 className="font-title text-title-sm sm:text-title-md text-light-on-surface truncate min-w-0">
               Image Library — {docQuery.data?.document.title || 'Document'}
-            </span>
+            </h1>
           </div>
           <input
             ref={inputRef}
@@ -129,11 +137,15 @@ export function ImageManagementPage() {
               if (e.target.files?.length) uploadMutation.mutate(e.target.files);
             }}
           />
-          <Button onClick={() => inputRef.current?.click()} size="sm">
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              add_photo_alternate
-            </span>
-            <span>Upload More Images</span>
+          <Button
+            onClick={() => inputRef.current?.click()}
+            size="sm"
+            aria-label="Upload More Images"
+            className="shrink-0 h-9 whitespace-nowrap"
+          >
+            <ImagePlus className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="hidden sm:inline">Upload More Images</span>
+            <span className="sm:hidden">Upload</span>
           </Button>
         </div>
       </header>
@@ -153,15 +165,13 @@ export function ImageManagementPage() {
             e.preventDefault();
             if (e.dataTransfer.files?.length) uploadMutation.mutate(e.dataTransfer.files);
           }}
-          className="border-2 border-dashed border-light-outline-variant rounded-md bg-light-surface-container-lowest p-gutter-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-gutter-md hover:border-light-primary"
+          className="border-2 border-dashed border-light-outline-variant rounded-md bg-light-surface-container-lowest p-gutter-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-gutter-lg hover:border-light-primary transition-colors duration-state-change"
         >
-          <div className="flex items-center gap-gutter-md">
+          <div className="flex items-center gap-gutter-md min-w-0">
             <div className="w-[44px] h-[44px] rounded-full bg-light-surface-container-low border border-light-outline-variant flex items-center justify-center text-light-primary shrink-0">
-              <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
-                collections
-              </span>
+              <Images className="w-[22px] h-[22px]" aria-hidden="true" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h1 className="font-headline text-headline-sm text-light-on-surface">
                 Drag and drop multiple images here
               </h1>
@@ -182,17 +192,15 @@ export function ImageManagementPage() {
           </h2>
 
           {assets.length === 0 ? (
-            <div className="border border-light-outline-variant rounded-md bg-light-surface-container-lowest p-gutter-xl text-center flex flex-col items-center gap-gutter-sm">
-              <span className="material-symbols-outlined text-[28px] text-light-on-surface-variant">
-                image_not_supported
-              </span>
+            <div className="col-span-full border border-light-outline-variant rounded-md bg-light-surface-container-lowest p-gutter-xl text-center flex flex-col items-center gap-gutter-sm">
+              <ImageOff className="w-7 h-7 text-light-on-surface-variant" aria-hidden="true" />
               <p className="font-title text-title-sm">No uploaded images</p>
               <p className="font-body text-body-sm text-light-on-surface-variant">
                 Use Browse Images above to attach photos or logos to your document.
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg items-stretch">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter-lg items-stretch">
               {assets.map((asset) => {
                 const isPlaced = placedAssetIds.has(asset.id);
                 return (
@@ -203,7 +211,7 @@ export function ImageManagementPage() {
                     <div>
                       <div className="relative">
                         <img
-                          src={asset.file_url}
+                          src={resolveApiUrl(asset.file_url)}
                           alt={asset.alt_text || asset.original_filename}
                           className="w-full h-[180px] object-cover"
                         />

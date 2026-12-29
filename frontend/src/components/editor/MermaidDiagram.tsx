@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react';
+import { ArrowRight } from 'lucide-react';
 import mermaid from 'mermaid';
 
 let initialized = false;
@@ -54,9 +55,7 @@ export function MermaidDiagram({
               {n.label}
             </span>
             {i < nodes.length - 1 && (
-              <span className="material-symbols-outlined text-[16px] text-light-primary">
-                arrow_forward
-              </span>
+              <ArrowRight className="w-4 h-4 text-light-primary shrink-0" aria-hidden="true" />
             )}
           </div>
         ))}

@@ -9,6 +9,7 @@ from typing import Any
 from providers.base import AIProvider, ProviderAnalysisResult
 from schemas.document import DocumentBlockSchema
 from schemas.suggestions import SuggestionCandidateSchema
+from services.recommendations.diversity_manager import diversify_suggestions
 
 _METRIC_PAIR_RE = re.compile(
     r"(?:(?:in|for|at|during|from)\s+)?([A-Z0-9][A-Za-z0-9\s\-/]{1,28}?)\s*"
@@ -26,6 +27,7 @@ _MONTH_EVENT_RE = re.compile(
     re.IGNORECASE,
 )
 _STEP_RE = re.compile(r"(?:Step\s*\d+[:.\-]\s*|^\d+[.)]\s+)(.+)", re.IGNORECASE)
+_CID_ARTIFACT_RE = re.compile(r"\(cid:\d+\)", re.IGNORECASE)
 
 
 def _to_float(raw: str) -> float:
@@ -33,7 +35,7 @@ def _to_float(raw: str) -> float:
 
 
 def _extract_chart_candidates(block: DocumentBlockSchema, heading_title: str) -> SuggestionCandidateSchema | None:
-    text = block.text
+    text = _CID_ARTIFACT_RE.sub("", block.text or "").strip()
     if not text:
         return None
 
@@ -43,6 +45,7 @@ def _extract_chart_candidates(block: DocumentBlockSchema, heading_title: str) ->
         labels = [m[2].strip() for m in q_matches[:6]]
         values = [_to_float(m[0]) for m in q_matches[:6]]
         unit = next((m[1] for m in q_matches if m[1]), "")
+        chart_kind = "line" if len(values) >= 3 else "bar"
         title = f"{heading_title} Trend" if heading_title else "Document Metrics Trend"
         return SuggestionCandidateSchema(
             suggestion_id=str(uuid.uuid4()),
@@ -51,11 +54,11 @@ def _extract_chart_candidates(block: DocumentBlockSchema, heading_title: str) ->
             source_block_ids=[block.id],
             insertion_position={"anchor_block_id": block.id, "placement": "after"},
             recommendation_reason=(
-                f"Converts {len(values)} chronological figures ({', '.join(labels)}) into a clear chart."
+                f"Converts {len(values)} chronological figures ({', '.join(labels)}) into a clear {chart_kind} chart."
             ),
             confidence_score=0.88,
             visual_content={
-                "chart_type": "bar",
+                "chart_type": chart_kind,
                 "title": title[:180],
                 "labels": labels,
                 "series": [{"name": unit or "Value", "values": values}],
@@ -79,6 +82,8 @@ def _extract_chart_candidates(block: DocumentBlockSchema, heading_title: str) ->
         labels = [c[0] for c in cleaned[:6]]
         values = [c[1] for c in cleaned[:6]]
         unit = next((c[2] for c in cleaned if c[2]), "")
+        is_share = unit == "%" and 85.0 <= sum(values) <= 105.0
+        chart_kind = "donut" if is_share else "horizontal_bar"
         title = f"{heading_title} Comparison" if heading_title else "Metric Comparison"
         return SuggestionCandidateSchema(
             suggestion_id=str(uuid.uuid4()),
@@ -89,7 +94,7 @@ def _extract_chart_candidates(block: DocumentBlockSchema, heading_title: str) ->
             recommendation_reason=(f"Highlights {len(values)} quantitative values from this paragraph visually."),
             confidence_score=0.82,
             visual_content={
-                "chart_type": "horizontal_bar",
+                "chart_type": chart_kind,
                 "title": title[:180],
                 "labels": labels,
                 "series": [{"name": unit or "Value", "values": values}],
@@ -100,12 +105,57 @@ def _extract_chart_candidates(block: DocumentBlockSchema, heading_title: str) ->
     return None
 
 
+def _extract_comparison_table_candidate(
+    block: DocumentBlockSchema,
+    heading_title: str,
+) -> SuggestionCandidateSchema | None:
+    if block.type != "paragraph" or not block.text:
+        return None
+    lowered = block.text.lower()
+    if not any(tok in lowered for tok in ("compared to", "versus", " vs ", " vs.", "compared with")):
+        return None
+    cmp_re = re.compile(
+        r"([A-Za-z][A-Za-z0-9\s\-]{2,32}?)\s+(?:averaged|was|were|reached|recorded|scored|at)\s+"
+        r"(\d+(?:,\d{3})*(?:\.\d+)?)\s*(%|MWh|kWh|miles|mi|USD|ms|s|units|tons)?"
+        r".*?(?:compared\s+(?:to|with)|versus|vs\.?)\s+"
+        r"(\d+(?:,\d{3})*(?:\.\d+)?)\s*(%|MWh|kWh|miles|mi|USD|ms|s|units|tons)?\s+"
+        r"(?:for|in|of)\s+([A-Za-z][A-Za-z0-9\s\-]{2,32})",
+        re.IGNORECASE,
+    )
+    m = cmp_re.search(block.text)
+    if not m:
+        return None
+    item_a = " ".join(m.group(1).strip().split()[-4:])
+    val_a = f"{m.group(2)} {m.group(3) or ''}".strip()
+    val_b = f"{m.group(4)} {m.group(5) or m.group(3) or ''}".strip()
+    item_b = " ".join(m.group(6).strip().split()[:4]).rstrip(".,;")
+    title = f"{heading_title or 'Metrics'} Comparison Table"
+    return SuggestionCandidateSchema(
+        suggestion_id=str(uuid.uuid4()),
+        visual_type="table",
+        title=title[:180],
+        source_block_ids=[block.id],
+        insertion_position={"anchor_block_id": block.id, "placement": "after"},
+        recommendation_reason="Structures the text comparison into a clear, natively editable table.",
+        confidence_score=0.80,
+        visual_content={
+            "title": title[:180],
+            "rows": [
+                ["Subject", "Observed Value"],
+                [item_a, val_a],
+                [item_b, val_b],
+            ],
+        },
+    )
+
+
 def _extract_table_chart_candidate(block: DocumentBlockSchema, heading_title: str) -> SuggestionCandidateSchema | None:
     if block.type != "table" or len(block.rows) < 3 or len(block.rows[0]) < 2:
         return None
     headers = block.rows[0]
     labels: list[str] = []
     values: list[float] = []
+    x_vals: list[float] = []
     for row in block.rows[1:]:
         if len(row) < 2:
             continue
@@ -113,9 +163,28 @@ def _extract_table_chart_candidate(block: DocumentBlockSchema, heading_title: st
         if num_match:
             labels.append(row[0][:30])
             values.append(_to_float(num_match.group(1)))
+            if len(row) >= 3:
+                x_match = re.search(r"(\d+(?:,\d{3})*(?:\.\d+)?)", row[2])
+                if x_match:
+                    x_vals.append(_to_float(x_match.group(1)))
     if len(values) < 2:
         return None
+    use_scatter = len(x_vals) == len(values) and len(values) >= 3
+    unit = "%" if any("%" in r[1] for r in block.rows[1:]) else ""
+    chart_type = "scatter" if use_scatter else ("donut" if unit == "%" and 85.0 <= sum(values) <= 105.0 else "bar")
     title = f"{heading_title or headers[1]} Chart"
+    spec: dict[str, Any] = {
+        "chart_type": chart_type,
+        "title": title[:180],
+        "labels": labels,
+        "series": [{"name": headers[1][:40], "values": values}],
+        "unit": unit,
+        "palette_id": "okabe_ito",
+    }
+    if use_scatter and len(headers) >= 3:
+        spec["x_values"] = x_vals
+        spec["x_label"] = headers[2][:40]
+        spec["y_label"] = headers[1][:40]
     return SuggestionCandidateSchema(
         suggestion_id=str(uuid.uuid4()),
         visual_type="chart",
@@ -124,14 +193,7 @@ def _extract_table_chart_candidate(block: DocumentBlockSchema, heading_title: st
         insertion_position={"anchor_block_id": block.id, "placement": "after"},
         recommendation_reason=(f"Visualizes the {len(values)} rows in the source table for faster comparison."),
         confidence_score=0.84,
-        visual_content={
-            "chart_type": "bar",
-            "title": title[:180],
-            "labels": labels,
-            "series": [{"name": headers[1][:40], "values": values}],
-            "unit": "%" if any("%" in r[1] for r in block.rows[1:]) else "",
-            "palette_id": "okabe_ito",
-        },
+        visual_content=spec,
     )
 
 
@@ -153,8 +215,14 @@ def _extract_flowchart_candidate(block: DocumentBlockSchema, heading_title: str)
     if len(steps) < 2:
         return None
 
-    nodes = [{"id": f"N{i + 1}", "label": step} for i, step in enumerate(steps[:6])]
-    edges = [{"source": f"N{i + 1}", "target": f"N{i + 2}", "label": ""} for i in range(len(nodes) - 1)]
+    nodes = [
+        {"id": f"N{i + 1}", "label": step, "shape": "terminator" if i in (0, len(steps[:6]) - 1) else "rounded"}
+        for i, step in enumerate(steps[:6])
+    ]
+    edges = [
+        {"id": f"E{i + 1}", "source": f"N{i + 1}", "target": f"N{i + 2}", "label": ""}
+        for i in range(len(nodes) - 1)
+    ]
     title = heading_title or "Process Workflow"
     return SuggestionCandidateSchema(
         suggestion_id=str(uuid.uuid4()),
@@ -165,9 +233,12 @@ def _extract_flowchart_candidate(block: DocumentBlockSchema, heading_title: str)
         recommendation_reason=f"Turns the {len(nodes)}-step sequence into a clear process flowchart.",
         confidence_score=0.86,
         visual_content={
+            "id": str(uuid.uuid4()),
             "diagram_kind": "flowchart",
             "title": f"{title} Flowchart"[:180],
             "direction": "LR",
+            "orientation": "horizontal",
+            "layout": "linear",
             "nodes": nodes,
             "edges": edges,
         },
@@ -180,9 +251,22 @@ def _extract_timeline_candidate(block: DocumentBlockSchema, heading_title: str) 
     matches = _MONTH_EVENT_RE.findall(block.text)
     if len(matches) < 2:
         return None
-    events = [{"date": m[0].strip(), "label": m[1].strip()[:75]} for m in matches[:6]]
-    nodes = [{"id": f"T{i + 1}", "label": f"{e['date']}: {e['label']}"} for i, e in enumerate(events)]
-    edges = [{"source": f"T{i + 1}", "target": f"T{i + 2}", "label": ""} for i in range(len(nodes) - 1)]
+    events = [
+        {
+            "id": f"ev-{i + 1}",
+            "period": m[0].strip(),
+            "title": m[1].strip()[:75],
+            "description": "",
+            "date": m[0].strip(),
+            "label": m[1].strip()[:75],
+        }
+        for i, m in enumerate(matches[:6])
+    ]
+    nodes = [{"id": f"T{i + 1}", "label": f"{e['period']}: {e['title']}"} for i, e in enumerate(events)]
+    edges = [
+        {"id": f"E{i + 1}", "source": f"T{i + 1}", "target": f"T{i + 2}", "label": ""}
+        for i in range(len(nodes) - 1)
+    ]
     title = heading_title or "Timeline"
     return SuggestionCandidateSchema(
         suggestion_id=str(uuid.uuid4()),
@@ -193,9 +277,12 @@ def _extract_timeline_candidate(block: DocumentBlockSchema, heading_title: str) 
         recommendation_reason=f"Visualizes {len(events)} chronological milestones from this section.",
         confidence_score=0.83,
         visual_content={
+            "id": str(uuid.uuid4()),
             "diagram_kind": "timeline",
             "title": f"{title} Timeline"[:180],
             "direction": "LR",
+            "orientation": "horizontal",
+            "layout": "linear",
             "nodes": nodes,
             "edges": edges,
             "events": events,
@@ -246,7 +333,6 @@ class NoAIProvider(AIProvider):
         current_heading = ""
         current_heading_id: str | None = None
         allowed = set(allowed_visual_types)
-        max_suggestions = {"light": 3, "balanced": 6, "rich": 10}.get(density, 6)
 
         def _attach_heading(cand: SuggestionCandidateSchema) -> SuggestionCandidateSchema:
             if current_heading_id and current_heading_id not in cand.source_block_ids:
@@ -259,9 +345,6 @@ class NoAIProvider(AIProvider):
                 current_heading_id = block.id
                 continue
 
-            if len(suggestions) >= max_suggestions:
-                break
-
             if "chart" in allowed:
                 cand = (
                     _extract_table_chart_candidate(block, current_heading)
@@ -271,26 +354,29 @@ class NoAIProvider(AIProvider):
                 if cand:
                     suggestions.append(_attach_heading(cand))
 
-            if "timeline" in allowed and len(suggestions) < max_suggestions:
+            if "timeline" in allowed:
                 t_cand = _extract_timeline_candidate(block, current_heading)
                 if t_cand:
                     suggestions.append(_attach_heading(t_cand))
 
-            if ("flowchart" in allowed or "diagram" in allowed) and len(suggestions) < max_suggestions:
+            if "table" in allowed:
+                tbl_cand = _extract_comparison_table_candidate(block, current_heading)
+                if tbl_cand:
+                    suggestions.append(_attach_heading(tbl_cand))
+
+            if "flowchart" in allowed or "diagram" in allowed:
                 f_cand = _extract_flowchart_candidate(block, current_heading)
                 if f_cand:
                     suggestions.append(_attach_heading(f_cand))
 
-            if (
-                ("callout" in allowed or "visual_summary" in allowed)
-                and len(suggestions) < max_suggestions
-                and not any(s.visual_type == "callout" for s in suggestions)
+            if ("callout" in allowed or "visual_summary" in allowed) and not any(
+                s.visual_type == "callout" for s in suggestions
             ):
                 c_cand = _extract_callout_candidate(block, current_heading)
                 if c_cand:
                     suggestions.append(_attach_heading(c_cand))
 
-        # Fallback: if document has rich numeric paragraphs but no structured suggestion yet,
+        # Fallback: if document has paragraphs but no structured suggestion yet,
         # produce a factual summary callout from the opening paragraph so real uploads always yield >= 1 suggestion.
         if not suggestions and blocks:
             first_para = next((b for b in blocks if b.type == "paragraph" and b.text.strip()), None)
@@ -313,8 +399,14 @@ class NoAIProvider(AIProvider):
                     )
                 )
 
+        diversified = diversify_suggestions(
+            suggestions,
+            allowed_visual_types=allowed_visual_types,
+            density=density,
+            audience_profile=(extra or {}).get("audience_profile"),
+        )
         return ProviderAnalysisResult(
             provider_used="no_ai",
             model_id="rule_engine_v1",
-            suggestions=suggestions,
+            suggestions=diversified,
         )

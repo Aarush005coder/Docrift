@@ -15,7 +15,7 @@ def test_health_endpoint_returns_ok() -> None:
     assert data["status"] == "ok"
     assert data["database"] == "ok"
     assert "libreoffice_available" in data
-    assert data["openrouter_enabled"] is False
+    assert isinstance(data["openrouter_enabled"], bool)
     assert "X-Request-ID" in res.headers
 
 

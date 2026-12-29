@@ -29,6 +29,7 @@ class ProviderAnalysisResult:
     notice: str = ""
     cache_hit: bool = False
     fallback_triggered: bool = False
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 def build_analysis_prompt(
@@ -55,9 +56,22 @@ def build_analysis_prompt(
     schema_hint = {
         "topic": "string",
         "summary": "string",
+        "recommended_density": "light|balanced|rich",
+        "heading_classifications": [
+            {"block_id": "exact-block-uuid", "suggested_level": 1, "role": "section_heading", "reason": "string"}
+        ],
+        "section_analyses": [
+            {"block_id": "exact-block-uuid", "summary": "string", "recommended_visual_types": ["chart"]}
+        ],
+        "education_recommendation": {
+            "detected_level": "string",
+            "recommended_complexity": "simple|balanced|technical",
+            "clarity_notes": "string",
+            "preserve_technical_accuracy": True,
+        },
         "suggestions": [
             {
-                "visual_type": "chart|flowchart|diagram|timeline|table|callout|visual_summary",
+                "visual_type": "chart|flowchart|diagram|timeline|table|callout|image_placement|visual_summary",
                 "title": "short title",
                 "source_block_ids": ["exact-block-uuid"],
                 "insertion_position": {"anchor_block_id": "exact-block-uuid", "placement": "after"},
@@ -69,9 +83,12 @@ def build_analysis_prompt(
     }
 
     return (
-        f"Target audience: {audience}. Visual density: {density}. "
+        "Analyze the document inside <DOCUMENT_DATA> for: (1) topic & summary, (2) heading classification, "
+        "(3) section analysis, (4) education-level suitability, (5) image placements, (6) flowcharts/diagrams, "
+        "(7) charts from exact document numbers, (8) comparison tables, and (9) visual density.\n"
+        f"Target audience: {audience}. Requested visual density: {density}. "
         f"Allowed visual types: {', '.join(allowed_visual_types)}.\n"
-        f"Output JSON schema example:\n{json.dumps(schema_hint)}\n\n"
+        f"Output strictly valid JSON matching this structure:\n{json.dumps(schema_hint)}\n\n"
         f"<DOCUMENT_DATA>\n{json.dumps(compact_blocks, ensure_ascii=False)}\n</DOCUMENT_DATA>"
     )
 

@@ -7,8 +7,13 @@ django-environ==0.14.0
 dj-database-url==3.1.2
 pydantic==2.13.4
 
-# Background Worker (Windows-safe SQLite backend)
+# Background Worker (RedisHuey in production, SqliteHuey locally)
 huey>=2.5,<3.0
+redis>=5.0,<6.0
+
+# Static assets & Private S3/R2 Storage
+whitenoise>=6.8,<7.0
+boto3>=1.35,<2.0
 
 # Document, Image & Visual Processing
 python-docx==1.2.0

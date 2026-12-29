@@ -1,9 +1,16 @@
 import { lazy, Suspense, useState } from 'react';
-import type { DocumentBlock } from '../../types/docupolish';
-import { Button } from '../common/StitchPrimitives';
+import { CheckCircle2, Trash2, ZoomIn } from 'lucide-react';
+import { CHART_CATALOG } from '../../features/editor/chartCatalog';
+import { resolveApiUrl } from '../../services/apiClient';
+import { ChartPreviewSvg } from './ChartPreviewSvg';
+import { getVisualStatusInfo, getVisualTypeLabel } from './VisualInspectModal';
+import type { DocumentBlock, TimelineEventItem } from '../../types/docupolish';
 
-const MermaidDiagram = lazy(() =>
-  import('./MermaidDiagram').then((m) => ({ default: m.MermaidDiagram })),
+const FlowchartEditor = lazy(() =>
+  import('./FlowchartEditor').then((m) => ({ default: m.FlowchartEditor })),
+);
+const TimelineEditor = lazy(() =>
+  import('./TimelineEditor').then((m) => ({ default: m.TimelineEditor })),
 );
 
 interface VisualBlockCardProps {
@@ -12,9 +19,12 @@ interface VisualBlockCardProps {
   onSelect: () => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
+  onDuplicate?: () => void;
   onDelete: () => void;
   onUpdate: (patch: Partial<DocumentBlock>) => void;
   onReplaceImage?: () => void;
+  onInspect?: () => void;
+  onConfirm?: () => void;
 }
 
 export function VisualBlockCard({
@@ -23,14 +33,28 @@ export function VisualBlockCard({
   onSelect,
   onMoveUp,
   onMoveDown,
+  onDuplicate,
   onDelete,
   onUpdate,
   onReplaceImage,
+  onInspect,
+  onConfirm,
 }: VisualBlockCardProps) {
   const [editingChart, setEditingChart] = useState(false);
   const [editingDiagram, setEditingDiagram] = useState(false);
 
   const spec = (block.visual_spec || {}) as Record<string, unknown>;
+  const statusInfo = getVisualStatusInfo(block);
+  const typeLabel = getVisualTypeLabel(block.type);
+
+  const applyEditResetConfirm = (patch: Partial<DocumentBlock>) => {
+    onUpdate({
+      ...patch,
+      is_confirmed: false,
+      confirmed_at: null,
+      updated_at: new Date().toISOString(),
+    });
+  };
 
   if (block.type === 'page_break') {
     return (
@@ -88,9 +112,66 @@ export function VisualBlockCard({
       className={`rounded-md p-gutter-xs flex flex-col gap-gutter-xs cursor-pointer transition-colors ${
         selected
           ? 'border-2 border-light-primary bg-light-surface-container-lowest'
-          : 'border border-transparent hover:border-light-outline-variant'
+          : 'border border-light-outline-variant/60 hover:border-light-outline-variant'
       }`}
     >
+      {/* Persistent Visual Review & Confirm Strip (Images, Tables, Flowcharts, Charts, Timelines, Callouts) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-gutter-xs py-1 rounded-sm bg-light-surface-container-low/70">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="font-label text-[11px] text-light-on-surface-variant capitalize">
+            {typeLabel}
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-label ${
+              statusInfo.variant === 'success'
+                ? 'bg-success-container text-on-success-container'
+                : statusInfo.variant === 'error'
+                  ? 'bg-light-error-container text-light-on-error-container'
+                  : statusInfo.variant === 'warning'
+                    ? 'bg-warning-container text-on-warning-container'
+                    : 'bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant'
+            }`}
+          >
+            {statusInfo.label}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onInspect && (
+            <button
+              type="button"
+              aria-label={`Preview and zoom ${typeLabel.toLowerCase()}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onInspect();
+              }}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-light-outline-variant bg-light-surface-container-lowest text-[11px] font-label text-light-on-surface hover:border-light-primary hover:text-light-primary"
+            >
+              <ZoomIn className="w-3 h-3" aria-hidden="true" />
+              <span>Zoom</span>
+            </button>
+          )}
+          {onConfirm && (
+            <button
+              type="button"
+              aria-label={`Confirm ${typeLabel.toLowerCase()}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onConfirm();
+              }}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-label border transition-colors ${
+                block.is_confirmed
+                  ? 'border-success/40 bg-success-container text-on-success-container'
+                  : 'border-light-primary bg-light-primary text-light-on-primary hover:bg-light-primary-container'
+              }`}
+            >
+              <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+              <span>{block.is_confirmed ? 'Confirmed' : `Confirm ${typeLabel}`}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
       {selected && (
         <div className="flex flex-wrap items-center justify-between gap-gutter-sm px-gutter-sm py-gutter-xs bg-light-surface-container-low rounded-sm">
           <span className="font-label text-label-md text-light-primary capitalize">
@@ -118,7 +199,7 @@ export function VisualBlockCard({
                     e.stopPropagation();
                     const cur = block.width_pct || 100;
                     const next = cur === 100 ? 75 : cur === 75 ? 50 : 100;
-                    onUpdate({ width_pct: next });
+                    applyEditResetConfirm({ width_pct: next });
                   }}
                   className="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md"
                 >
@@ -138,7 +219,7 @@ export function VisualBlockCard({
                 {editingChart ? 'Done Editing' : 'Edit Data'}
               </button>
             )}
-            {(block.type === 'flowchart' || block.type === 'diagram' || block.type === 'timeline') && (
+            {block.type === 'timeline' && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -147,7 +228,32 @@ export function VisualBlockCard({
                 }}
                 className="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md"
               >
-                {editingDiagram ? 'Done Editing' : 'Edit Nodes'}
+                {editingDiagram ? 'Done Editing' : 'Edit Events'}
+              </button>
+            )}
+            {(block.type === 'flowchart' || block.type === 'diagram') && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setEditingDiagram((v) => !v);
+                }}
+                className="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md"
+              >
+                {editingDiagram ? 'Hide Properties' : 'Edit Properties'}
+              </button>
+            )}
+            {onDuplicate && (
+              <button
+                type="button"
+                aria-label={`Duplicate ${block.type}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDuplicate();
+                }}
+                className="px-gutter-xs py-gutter-xs rounded text-light-on-surface hover:bg-light-surface-container font-label text-label-md"
+              >
+                Duplicate
               </button>
             )}
             <button
@@ -179,9 +285,7 @@ export function VisualBlockCard({
               }}
               className="p-gutter-xs rounded text-light-error hover:bg-light-error-container"
             >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                delete
-              </span>
+              <Trash2 className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -191,7 +295,7 @@ export function VisualBlockCard({
       {block.type === 'image' && block.asset_id && (
         <div className="flex flex-col items-center gap-gutter-xs">
           <img
-            src={`/api/assets/${block.asset_id}/file/`}
+            src={resolveApiUrl(`/api/assets/${block.asset_id}/file/`)}
             alt={block.alt_text || 'Document image'}
             style={{ width: `${block.width_pct || 100}%` }}
             className="max-h-[280px] object-cover rounded-sm"
@@ -199,17 +303,22 @@ export function VisualBlockCard({
         </div>
       )}
 
-      {/* CHART (Synchronized Server SVG Preview) */}
+      {/* CHART (Synchronized Server SVG Preview + Live Local SVG Preview for All 7 Chart Types) */}
       {block.type === 'chart' && (
         <div className="border border-light-outline-variant rounded-md p-gutter-md bg-light-surface flex flex-col gap-gutter-sm">
           {block.visual_id ? (
             <img
-              src={`/api/visuals/${block.visual_id}/preview/?t=${encodeURIComponent(JSON.stringify(spec).length)}`}
+              src={resolveApiUrl(`/api/visuals/${block.visual_id}/preview/?t=${encodeURIComponent(JSON.stringify(spec).length)}`)}
               alt={block.alt_text || block.text}
-              className="w-full max-h-[260px] object-contain"
+              className="w-full max-h-[280px] object-contain"
+              style={{
+                width: `${Number(spec.width_pct || block.width_pct || 100)}%`,
+                marginLeft: spec.align === 'center' || spec.align === 'right' ? 'auto' : undefined,
+                marginRight: spec.align === 'center' || spec.align === 'left' ? 'auto' : undefined,
+              }}
             />
           ) : (
-            <p className="font-title text-title-sm">{block.text}</p>
+            <ChartPreviewSvg spec={spec} />
           )}
 
           {editingChart && Array.isArray(spec.labels) && Array.isArray(spec.series) && (
@@ -223,16 +332,15 @@ export function VisualBlockCard({
                   aria-label="Chart type"
                   value={String(spec.chart_type || 'bar')}
                   onChange={(e) =>
-                    onUpdate({ visual_spec: { ...spec, chart_type: e.target.value } })
+                    applyEditResetConfirm({ visual_spec: { ...spec, chart_type: e.target.value } })
                   }
                   className="rounded border border-light-outline-variant px-gutter-xs py-gutter-xs font-label text-label-md"
                 >
-                  <option value="bar">Bar</option>
-                  <option value="horizontal_bar">Horizontal Bar</option>
-                  <option value="line">Line</option>
-                  <option value="area">Area</option>
-                  <option value="pie">Pie</option>
-                  <option value="donut">Donut</option>
+                  {CHART_CATALOG.map((c) => (
+                    <option key={c.key} value={c.key}>
+                      {c.name}
+                    </option>
+                  ))}
                 </select>
               </div>
               {(spec.labels as string[]).map((lbl, idx) => {
@@ -245,7 +353,7 @@ export function VisualBlockCard({
                       onChange={(e) => {
                         const nextLabels = [...(spec.labels as string[])];
                         nextLabels[idx] = e.target.value;
-                        onUpdate({ visual_spec: { ...spec, labels: nextLabels } });
+                        applyEditResetConfirm({ visual_spec: { ...spec, labels: nextLabels } });
                       }}
                       className="rounded border border-light-outline-variant px-gutter-xs py-gutter-xs font-body text-body-sm"
                     />
@@ -266,7 +374,7 @@ export function VisualBlockCard({
                               }
                             : s,
                         );
-                        onUpdate({ visual_spec: { ...spec, series: nextSeries } });
+                        applyEditResetConfirm({ visual_spec: { ...spec, series: nextSeries } });
                       }}
                       className="rounded border border-light-outline-variant px-gutter-xs py-gutter-xs font-body text-body-sm tabular-nums"
                     />
@@ -278,74 +386,54 @@ export function VisualBlockCard({
         </div>
       )}
 
-      {/* FLOWCHART / DIAGRAM / TIMELINE */}
-      {(block.type === 'flowchart' || block.type === 'diagram' || block.type === 'timeline') && (
-        <div className="border border-light-outline-variant rounded-md p-gutter-md bg-light-surface flex flex-col gap-gutter-sm">
-          <span className="font-title text-title-sm text-light-on-surface">
-            {String(spec.title || block.text)}
-          </span>
-          <Suspense fallback={<div className="h-[100px] animate-pulse bg-light-surface-container rounded" />}>
-            <MermaidDiagram
-              code={String(spec.mermaid_code || '')}
-              fallbackNodes={(spec.nodes as Array<{ id: string; label: string }>) || []}
-            />
-          </Suspense>
+      {/* TIMELINE (Chronological Event Editor — Separate from Flowchart) */}
+      {block.type === 'timeline' && (
+        <Suspense fallback={<div className="h-[100px] animate-pulse bg-light-surface-container rounded" />}>
+          <TimelineEditor
+            title={String(spec.title || block.text || 'Timeline')}
+            editing={editingDiagram}
+            events={
+              Array.isArray(spec.events) && spec.events.length > 0
+                ? (spec.events as TimelineEventItem[])
+                : ((spec.nodes as Array<{ id: string; label: string }>) || []).map((n, i) => ({
+                    id: n.id || `ev-${i + 1}`,
+                    period: n.label.includes(':') ? n.label.split(':')[0].trim() : `Phase ${i + 1}`,
+                    title: n.label.includes(':') ? n.label.split(':').slice(1).join(':').trim() : n.label,
+                    description: '',
+                  }))
+            }
+            onChangeEvents={(nextEvents) => {
+              const nextNodes = nextEvents.map((ev, i) => ({
+                id: `T${i + 1}`,
+                label: `${ev.period}: ${ev.title}`,
+              }));
+              const nextEdges = nextNodes
+                .slice(0, -1)
+                .map((n, i) => ({ id: `E${i + 1}`, source: n.id, target: nextNodes[i + 1].id, label: '' }));
+              applyEditResetConfirm({
+                visual_spec: {
+                  ...spec,
+                  diagram_kind: 'timeline',
+                  events: nextEvents,
+                  nodes: nextNodes,
+                  edges: nextEdges,
+                  mermaid_code: '',
+                },
+              });
+            }}
+          />
+        </Suspense>
+      )}
 
-          {editingDiagram && Array.isArray(spec.nodes) && (
-            <div
-              className="border-t border-light-outline-variant pt-gutter-sm flex flex-col gap-gutter-xs"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {(spec.nodes as Array<{ id: string; label: string }>).map((node, idx) => (
-                <input
-                  key={node.id}
-                  aria-label={`Node ${idx + 1} label`}
-                  value={node.label}
-                  onChange={(e) => {
-                    const nextNodes = (spec.nodes as Array<{ id: string; label: string }>).map(
-                      (n, i) => (i === idx ? { ...n, label: e.target.value } : n),
-                    );
-                    const lines = [
-                      `flowchart ${String(spec.direction || 'LR')}`,
-                      ...nextNodes.map((n) => `  ${n.id}["${n.label.replace(/"/g, '')}"]`),
-                      ...nextNodes.slice(0, -1).map((n, i) => `  ${n.id} --> ${nextNodes[i + 1].id}`),
-                    ];
-                    onUpdate({
-                      visual_spec: {
-                        ...spec,
-                        nodes: nextNodes,
-                        mermaid_code: lines.join('\n'),
-                      },
-                    });
-                  }}
-                  className="rounded border border-light-outline-variant px-gutter-xs py-gutter-xs font-body text-body-sm"
-                />
-              ))}
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  const nodes = (spec.nodes as Array<{ id: string; label: string }>) || [];
-                  const nextId = `N${nodes.length + 1}`;
-                  const nextNodes = [...nodes, { id: nextId, label: 'New Step' }];
-                  const nextEdges = nextNodes
-                    .slice(0, -1)
-                    .map((n, i) => ({ source: n.id, target: nextNodes[i + 1].id, label: '' }));
-                  onUpdate({
-                    visual_spec: {
-                      ...spec,
-                      nodes: nextNodes,
-                      edges: nextEdges,
-                      mermaid_code: '',
-                    },
-                  });
-                }}
-              >
-                + Add Step
-              </Button>
-            </div>
-          )}
-        </div>
+      {/* FLOWCHART / DIAGRAM (Full Interactive Graph Editor) */}
+      {(block.type === 'flowchart' || block.type === 'diagram') && (
+        <Suspense fallback={<div className="h-[140px] animate-pulse bg-light-surface-container rounded" />}>
+          <FlowchartEditor
+            spec={spec}
+            editing={editingDiagram}
+            onChangeSpec={(nextSpec) => applyEditResetConfirm({ visual_spec: nextSpec })}
+          />
+        </Suspense>
       )}
 
       {/* TABLE */}
@@ -379,7 +467,7 @@ export function VisualBlockCard({
                               ? r.map((c, ci) => (ci === cIdx ? e.target.value : c))
                               : r,
                           );
-                          onUpdate({ rows: nextRows });
+                          applyEditResetConfirm({ rows: nextRows });
                         }}
                         className="w-full bg-transparent focus:outline-none focus:bg-light-surface-container-low rounded px-1"
                       />
@@ -402,7 +490,7 @@ export function VisualBlockCard({
             rows={2}
             aria-label="Callout text"
             value={block.text}
-            onChange={(e) => onUpdate({ text: e.target.value })}
+            onChange={(e) => applyEditResetConfirm({ text: e.target.value })}
             onClick={(e) => e.stopPropagation()}
             className="w-full bg-transparent font-body text-body-md text-light-on-surface focus:outline-none resize-none"
           />
@@ -416,7 +504,7 @@ export function VisualBlockCard({
           aria-label="Figure caption"
           placeholder="Add figure caption..."
           value={block.caption || ''}
-          onChange={(e) => onUpdate({ caption: e.target.value })}
+          onChange={(e) => applyEditResetConfirm({ caption: e.target.value })}
           onClick={(e) => e.stopPropagation()}
           className="font-body text-body-sm text-light-on-surface-variant bg-transparent px-gutter-xs focus:outline-none"
         />

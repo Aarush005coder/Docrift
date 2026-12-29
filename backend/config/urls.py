@@ -17,6 +17,8 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from config.middleware import get_current_request_id
+from services.extraction.pdf_extractor import get_available_tesseract_languages, resolve_tesseract_cmd
+from services.storage import check_storage_health
 
 
 def api_not_found_view(request: HttpRequest, exception: Exception | None = None) -> JsonResponse:
@@ -41,10 +43,30 @@ def is_libreoffice_available() -> bool:
     return shutil.which("soffice") is not None or shutil.which("libreoffice") is not None
 
 
+def is_mermaid_cli_available() -> bool:
+    configured = getattr(settings, "MERMAID_CLI_PATH", "")
+    if configured and Path(configured).exists():
+        return True
+    return shutil.which("mmdc") is not None
+
+
+def _check_queue_health() -> tuple[str, bool]:
+    redis_url = str(getattr(settings, "REDIS_URL", "") or "").strip()
+    if not redis_url or getattr(settings, "TESTING", False):
+        return "sqlite", True
+    try:
+        import redis
+
+        client = redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=2)
+        return "redis", bool(client.ping())
+    except Exception:
+        return "redis", False
+
+
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def health_view(request: Request) -> Response:
-    """Return service, database, and external capability health without leaking secrets."""
+    """Return service, database, queue, storage, and capability health without leaking secrets."""
     db_ok = True
     try:
         with connection.cursor() as cursor:
@@ -52,14 +74,27 @@ def health_view(request: Request) -> Response:
     except Exception:
         db_ok = False
 
+    queue_backend, queue_ok = _check_queue_health()
+    storage_ok, storage_backend = check_storage_health()
+    overall_ok = db_ok and queue_ok and storage_ok
+    strict_mode = request.query_params.get("strict") == "1"
+
     return Response(
         {
-            "status": "ok" if db_ok else "degraded",
+            "status": "ok" if overall_ok else "degraded",
             "database": "ok" if db_ok else "error",
+            "queue_backend": queue_backend,
+            "queue_ok": queue_ok,
+            "storage_backend": storage_backend,
+            "storage_ok": storage_ok,
             "libreoffice_available": is_libreoffice_available(),
+            "mermaid_cli_available": is_mermaid_cli_available(),
+            "tesseract_available": resolve_tesseract_cmd() is not None,
+            "ocr_languages": [l for l in get_available_tesseract_languages() if l != "osd"],
             "ollama_enabled": bool(settings.OLLAMA_ENABLED),
             "openrouter_enabled": bool(settings.OPENROUTER_ENABLED),
-        }
+        },
+        status=200 if (overall_ok or not strict_mode) else 503,
     )
 
 

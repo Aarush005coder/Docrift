@@ -2,12 +2,12 @@
 
 ## 1. Stitch-Backed Screens (Source of Truth)
 
-Verified in both Stitch MCP (`projects/4954556686077802485`) and `stitch-export/stitch_docupolish_ai_document_enhancer/`:
-1. **Home & Upload** — Desktop (`1280x1278`) & Mobile (`390x971`)
-2. **Processing Document** — Desktop (`1280x1024`) & Mobile (`390x884`)
-3. **Document Editor** — Desktop (`1280x1658`) & Mobile (`390x884`)
-4. **Image Management** — Desktop (`1280x1024`) & Mobile (`390x884`)
-5. **Export Document** — Desktop (`1280x1024`) & Mobile (`390x884`)
+Verified in both Stitch MCP (`projects/4954556686077802485`) and the latest export at `stitch-export/stitch_docupolish_ai_document_enhancer/stitch_docupolish_ai_document_enhancer/`:
+1. **Home & Upload** — Desktop (`HomeUploadPage.tsx`) & Mobile (`390px` stacked layout)
+2. **Processing Document** — Desktop & Mobile (`ProcessingPage.tsx`, currently 5 stages; target milestone updates to 7 sequential stages)
+3. **Document Editor** — Desktop 3-column (`240px | 1fr | 320px`) & Mobile 3-tab (`Document`, `Outline`, `Visuals`) (`DocumentEditorPage.tsx`)
+4. **Image Management** — Desktop & Mobile (`ImageManagementPage.tsx`)
+5. **Export Document** — Desktop 3-region fixed viewport (`240px | 1fr | 340px`, independent scroll) & Mobile stacked scrollable preview (`ExportPage.tsx`)
 
 ## 2. End-to-End Navigation Flow
 
@@ -16,7 +16,8 @@ Verified in both Stitch MCP (`projects/4954556686077802485`) and `stitch-export/
        |                         |                                                    ^
        v                         | ("Enhance My Document")                            |
   [Dashboard]                    v                                                    |
-  - Recent docs           [Processing Document] ---(5 stages complete)----------------+
+  - Recent docs           [Processing Document] ---(Stages complete)--------------------+
+  - Duplicate/Rename             |    (MVP 5 stages -> upcoming 7 sequential stages)   |
   - Duplicate/Rename             |                                                    |
   - Restore [V1]                 +--(Cancel/Error)--> [Home & Upload]                 |
        |                                                                              |

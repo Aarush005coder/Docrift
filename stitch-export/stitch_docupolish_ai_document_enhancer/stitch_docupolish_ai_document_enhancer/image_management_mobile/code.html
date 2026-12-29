@@ -1,0 +1,319 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DocuPolish — Image Management (Mobile)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#166534',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#92400E',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#3525CD',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#4F46E5',
+        'light-on-primary-container': '#DAD7FF',
+        'light-secondary': '#58579B',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#B6B4FF',
+        'light-on-secondary-container': '#454386',
+        'light-tertiary': '#7E3000',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#A44100',
+        'light-on-tertiary-container': '#FFD2BE',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FCF8FF',
+        'light-on-background': '#1B1B24',
+        'light-surface': '#FCF8FF',
+        'light-surface-dim': '#DCD8E5',
+        'light-surface-bright': '#FCF8FF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F5F2FF',
+        'light-surface-container': '#F0ECF9',
+        'light-surface-container-high': '#EAE6F4',
+        'light-surface-container-highest': '#E4E1EE',
+        'light-on-surface': '#1B1B24',
+        'light-surface-variant': '#E3E0F4',
+        'light-on-surface-variant': '#464555',
+        'light-outline': '#777587',
+        'light-outline-variant': '#C7C4D8',
+        'light-inverse-surface': '#302F39',
+        'light-inverse-on-surface': '#F3EFFC',
+        'light-inverse-primary': '#C3C0FF',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#C3C0FF',
+        'dark-on-primary': '#1D00A5',
+        'dark-primary-container': '#4F46E5',
+        'dark-on-primary-container': '#DAD7FF',
+        'dark-secondary': '#C3C0FF',
+        'dark-on-secondary': '#2A276A',
+        'dark-secondary-container': '#413F82',
+        'dark-on-secondary-container': '#B0AEF9',
+        'dark-tertiary': '#FFB695',
+        'dark-on-tertiary': '#571F00',
+        'dark-tertiary-container': '#A44100',
+        'dark-on-tertiary-container': '#FFD2BE',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#13121B',
+        'dark-on-background': '#E4E1EE',
+        'dark-surface': '#13121B',
+        'dark-surface-dim': '#13121B',
+        'dark-surface-bright': '#393842',
+        'dark-surface-container-lowest': '#0E0D16',
+        'dark-surface-container-low': '#1B1B24',
+        'dark-surface-container': '#1F1F28',
+        'dark-surface-container-high': '#2A2933',
+        'dark-surface-container-highest': '#35343E',
+        'dark-on-surface': '#E4E1EE',
+        'dark-surface-variant': '#464555',
+        'dark-on-surface-variant': '#C7C4D8',
+        'dark-outline': '#918FA1',
+        'dark-outline-variant': '#464555',
+        'dark-inverse-surface': '#E4E1EE',
+        'dark-inverse-on-surface': '#302F39',
+        'dark-inverse-primary': '#4D44E3',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Mulish"', 'sans-serif'],
+        'headline': ['"Mulish"', 'sans-serif'],
+        'title': ['"Radio Canada Big"', 'sans-serif'],
+        'body': ['"Radio Canada Big"', 'sans-serif'],
+        'label': ['"Radio Canada Big"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['30px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg-mobile': ['24px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '32px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Mulish:wght@500;600;700&amp;family=Radio+Canada+Big:wght@400;500;600&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; } [hidden] { display: none !important; } button:focus-visible, a:focus-visible { outline: 2px solid #3525CD; outline-offset: 2px; } @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }</style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body min-h-[884px] flex flex-col" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+  <!-- Mobile Header -->
+  <header class="w-full border-b border-light-outline-variant bg-light-surface-container-lowest">
+    <div class="px-gutter-md h-[56px] flex items-center justify-between gap-gutter-sm">
+      <a href="../document-editor-mobile/DocumentEditorMobile.html" class="inline-flex items-center gap-gutter-xs text-light-on-surface-variant rounded">
+        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+        <span data-design-text-token="label-md" class="font-label text-label-md">Editor</span>
+      </a>
+      <span data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface">Images (2)</span>
+      <button id="mobile-add-img-btn" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md">
+        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">add</span>
+        <span data-design-text-token="label-md">Add</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 px-gutter-md py-gutter-lg flex flex-col gap-gutter-md">
+
+    <input id="mobile-image-input" type="file" accept="image/png,image/jpeg,image/webp" multiple class="sr-only">
+
+    <div id="mobile-img-error" role="alert" hidden class="rounded px-gutter-sm py-gutter-xs bg-light-error-container text-light-error font-body text-body-sm flex items-center justify-between gap-gutter-xs">
+      <span>Use JPG, PNG, or WebP images.</span>
+      <button type="button" id="mobile-img-error-dismiss" aria-label="Dismiss error" class="p-gutter-xs">
+        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+      </button>
+    </div>
+
+    <!-- Image Card 1 -->
+    <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden flex flex-col">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrCXOo7konD8gjUrfwzl4NCOear20vUgmDSVtiVOmebGfdLo2_DPP5CfKNhetTxXTtZ7_bGeKcEyfFzBWdIaW33ZLFjTKp9Hx2l-jXc3zuac8idaD3bmoGlHmpdKFKVNDZ1txGymcncAlcDsiFE69iKGEtA_zakBYK1u2OgzHbS3_b0QSSJiBRQX06LyQhx3Pil_7OU7hL3EuhkFQHjNSsGVmmya5pvDgj2FB2iNBgUAKdP22iV6-jFm-o9o1ikCNbgtkw" alt="Portland regional fulfillment hub" class="w-full h-[150px] object-cover">
+      <div class="p-gutter-md flex flex-col gap-gutter-xs">
+        <div class="flex items-center justify-between gap-gutter-xs flex-wrap">
+          <h2 data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface">portland_hub_solar.jpg</h2>
+          <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container font-label text-label-md">Used in doc</span>
+        </div>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary">User-uploaded · Section 2</p>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Caption: &#34;Figure 2.1 — Portland regional hub retrofit.&#34;</p>
+        <div class="flex items-center justify-between pt-gutter-sm border-t border-light-outline-variant">
+          <div class="flex items-center gap-gutter-xs">
+            <button type="button" class="px-gutter-sm py-gutter-xs rounded border border-light-outline-variant font-label text-label-md text-light-on-surface">Reuse</button>
+            <button type="button" class="px-gutter-sm py-gutter-xs rounded border border-light-outline-variant font-label text-label-md text-light-on-surface">Replace</button>
+          </div>
+          <button type="button" class="px-gutter-sm py-gutter-xs rounded text-light-error font-label text-label-md">Delete</button>
+        </div>
+      </div>
+    </article>
+
+    <!-- Image Card 2 -->
+    <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden flex flex-col">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrAdOnSkSknM9jlqNJ_tH4OG3hhSfxuy6tKYMv6hn7xtBWPDh1duENBQRpDwtz1ECcW233ACzmwyQliRhrjBoGUmuqpiUfLeglATaV0pPCjoH9YktrG2qC3MocOjNkR96i3iT821rdosXX210yy2DGrlLWock2EhGx8VOMiUy19PnryJgD1uhfxeZw74NaSFZp3O6JwA5FktJHM79suyQTmmTeiYuMjqYZLnNyaK0vmE7pdbDrAkbT5TAcFkcQvo0LA" alt="Operations team reviewing metrics" class="w-full h-[150px] object-cover">
+      <div class="p-gutter-md flex flex-col gap-gutter-xs">
+        <div class="flex items-center justify-between gap-gutter-xs flex-wrap">
+          <h2 data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface">ops_leadership_review.jpg</h2>
+          <span data-component-id="badge-status" data-component-type="badge" data-component-variant="status" role="status" class="px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-primary font-label text-label-md">Auto-suggested</span>
+        </div>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary">Recommended: Section 1 · Executive Summary</p>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Caption: &#34;Figure 1.1 — Operations leadership review.&#34;</p>
+        <div class="flex items-center justify-between pt-gutter-sm border-t border-light-outline-variant">
+          <div class="flex items-center gap-gutter-xs">
+            <button type="button" class="px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md">Insert</button>
+            <button type="button" class="px-gutter-sm py-gutter-xs rounded border border-light-outline-variant font-label text-label-md text-light-on-surface">Replace</button>
+          </div>
+          <button type="button" class="px-gutter-sm py-gutter-xs rounded text-light-error font-label text-label-md">Delete</button>
+        </div>
+      </div>
+    </article>
+
+  </main>
+
+  <div id="sr-announce" class="sr-only" aria-live="polite"></div>
+
+  <script data-stitch-original-script="d0d6847016ebb435===../../images/doc_team_collaboration.jpg|||12e1865ea457e496===../../images/doc_desk_flatlay.jpg|||6e10e34bad6348cd===../../images/doc_supply_chain_facility.jpg">
+    (function () {
+      var main = document.querySelector('main');
+      var countTitle = document.querySelector('header span[data-design-text-token="title-sm"]');
+      var addBtn = document.getElementById('mobile-add-img-btn');
+      var fileInput = document.getElementById('mobile-image-input');
+      var errorAlert = document.getElementById('mobile-img-error');
+      var errorDismiss = document.getElementById('mobile-img-error-dismiss');
+      var announceEl = document.getElementById('sr-announce');
+      var altImages = [
+        { src: 'https://lh3.googleusercontent.com/aida/ALJJyrAdOnSkSknM9jlqNJ_tH4OG3hhSfxuy6tKYMv6hn7xtBWPDh1duENBQRpDwtz1ECcW233ACzmwyQliRhrjBoGUmuqpiUfLeglATaV0pPCjoH9YktrG2qC3MocOjNkR96i3iT821rdosXX210yy2DGrlLWock2EhGx8VOMiUy19PnryJgD1uhfxeZw74NaSFZp3O6JwA5FktJHM79suyQTmmTeiYuMjqYZLnNyaK0vmE7pdbDrAkbT5TAcFkcQvo0LA', name: 'ops_leadership_review.jpg', alt: 'Operations team reviewing metrics' },
+        { src: 'https://lh3.googleusercontent.com/aida/ALJJyrB3r90WzIEleJDB8vb74pSEBuNYa4k8Wm9tP1uZJ510GUXffP1mM27eWRM9gQRQhro1hKJpQfJOqaucHqqkuqtrgwj66_alLpTjVn_k8hv3mYz7I_89bVeulijoqk2l-R2TsfRV8vcDjVHJcYzdCjB6J1mS1IiEtbJP2qFjKuaUyhDQFy1vm6wo_N1KVBzdyqugfMlUhxTHdNb69ytiTrG5nV9yf2aGWgNikZVOmLXaG8cK3lGF5uKFDg', name: 'q4_rollout_brief.jpg', alt: 'Printed planning brief on minimalist desk' },
+        { src: 'https://lh3.googleusercontent.com/aida/ALJJyrCXOo7konD8gjUrfwzl4NCOear20vUgmDSVtiVOmebGfdLo2_DPP5CfKNhetTxXTtZ7_bGeKcEyfFzBWdIaW33ZLFjTKp9Hx2l-jXc3zuac8idaD3bmoGlHmpdKFKVNDZ1txGymcncAlcDsiFE69iKGEtA_zakBYK1u2OgzHbS3_b0QSSJiBRQX06LyQhx3Pil_7OU7hL3EuhkFQHjNSsGVmmya5pvDgj2FB2iNBgUAKdP22iV6-jFm-o9o1ikCNbgtkw', name: 'portland_hub_solar.jpg', alt: 'Portland regional fulfillment hub' }
+      ];
+
+      function announce(msg) {
+        if (announceEl) announceEl.textContent = msg;
+      }
+
+      if (addBtn && fileInput) {
+        addBtn.addEventListener('click', function () { fileInput.click(); });
+      }
+      if (errorDismiss && errorAlert) {
+        errorDismiss.addEventListener('click', function () { errorAlert.hidden = true; });
+      }
+      if (fileInput) {
+        fileInput.addEventListener('change', function () {
+          if (!fileInput.files || !fileInput.files[0]) return;
+          if (!/^image\/(jpeg|png|webp)$/i.test(fileInput.files[0].type)) {
+            if (errorAlert) errorAlert.hidden = false;
+            announce('Unsupported image format.');
+            return;
+          }
+          if (errorAlert) errorAlert.hidden = true;
+          announce('Added ' + fileInput.files[0].name);
+        });
+      }
+
+      function updateCount() {
+        var remaining = main ? main.querySelectorAll('article').length : 0;
+        if (countTitle) countTitle.textContent = 'Images (' + remaining + ')';
+        if (main && remaining === 0) {
+          var empty = document.createElement('div');
+          empty.className = 'border border-light-outline-variant rounded-md bg-light-surface-container-lowest p-gutter-lg text-center flex flex-col items-center gap-gutter-sm';
+          empty.innerHTML = '<span class="material-symbols-outlined text-[24px] text-light-on-surface-variant" aria-hidden="true">image_not_supported</span><p class="font-title text-title-sm text-light-on-surface">No uploaded images</p><p class="font-body text-body-sm text-light-on-surface-variant">Tap Add above to upload photos.</p>';
+          main.appendChild(empty);
+          announce('All images removed.');
+        }
+      }
+
+      if (main) {
+        main.addEventListener('click', function (e) {
+          var btn = e.target.closest('button');
+          if (!btn) return;
+          var card = btn.closest('article');
+          if (!card) return;
+          var text = btn.textContent.trim();
+          if (text === 'Delete') {
+            card.remove();
+            updateCount();
+            announce('Deleted image.');
+          } else if (text === 'Insert') {
+            var badge = card.querySelector('[role="status"]');
+            if (badge) {
+              badge.className = 'px-gutter-sm py-gutter-xs rounded-full bg-success-container text-on-success-container font-label text-label-md';
+              badge.textContent = 'Placed';
+            }
+            btn.disabled = true;
+            btn.className = 'px-gutter-sm py-gutter-xs rounded bg-light-surface-container text-light-on-surface-variant font-label text-label-md';
+            btn.textContent = 'Placed';
+            announce('Inserted image.');
+          } else if (text === 'Reuse') {
+            btn.textContent = 'Reused';
+            btn.className = 'px-gutter-sm py-gutter-xs rounded bg-light-surface-container-low border border-light-primary font-label text-label-md text-light-primary';
+            announce('Reused image in another section.');
+          } else if (text === 'Replace') {
+            var img = card.querySelector('img');
+            var title = card.querySelector('h2');
+            var idx = parseInt(card.getAttribute('data-img-idx') || '0', 10);
+            var next = altImages[(idx + 1) % altImages.length];
+            card.setAttribute('data-img-idx', String((idx + 1) % altImages.length));
+            if (img) { img.src = next.src; img.alt = next.alt; }
+            if (title) title.textContent = next.name;
+            announce('Replaced image with ' + next.name);
+          }
+        });
+      }
+    })();
+  </script>
+
+
+
+</body></html>

@@ -1,5 +1,6 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import { X } from 'lucide-react';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'tertiary' | 'icon' | 'danger';
@@ -41,13 +42,13 @@ export function Button({
   );
 }
 
-interface BadgeProps {
+interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
   variant?: 'numeric' | 'status' | 'success' | 'warning' | 'error';
   children: ReactNode;
   className?: string;
 }
 
-export function Badge({ variant = 'status', children, className = '' }: BadgeProps) {
+export function Badge({ variant = 'status', children, className = '', ...props }: BadgeProps) {
   const styles: Record<string, string> = {
     numeric: 'bg-light-surface-container-high text-light-on-surface tabular-nums',
     status:
@@ -59,7 +60,8 @@ export function Badge({ variant = 'status', children, className = '' }: BadgePro
   return (
     <span
       role="status"
-      className={`inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full font-label text-label-md ${styles[variant]} ${className}`}
+      className={`inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full font-label text-label-md shrink-0 ${styles[variant]} ${className}`}
+      {...props}
     >
       {children}
     </span>
@@ -85,8 +87,8 @@ export function StatusBanner({
   };
   return (
     <div
-      role="status"
-      aria-live="polite"
+      role={tone === 'error' ? 'alert' : 'status'}
+      aria-live={tone === 'error' ? 'assertive' : 'polite'}
       className={`rounded-md border px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-md font-body text-body-sm ${tones[tone]}`}
     >
       <span>{message}</span>
@@ -99,9 +101,7 @@ export function StatusBanner({
             aria-label="Dismiss notice"
             className="p-gutter-xs rounded hover:bg-black/5"
           >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              close
-            </span>
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         )}
       </div>

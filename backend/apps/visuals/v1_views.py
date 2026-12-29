@@ -22,7 +22,7 @@ from apps.visuals.models import UploadedAsset
 from apps.visuals.views import UploadedAssetSerializer
 from config.exceptions import DocuPolishError
 from config.permissions import IsObjectOwner
-from services.storage import delete_storage_key, get_storage_path, write_bytes
+from services.storage import delete_storage_key, read_bytes, storage_exists, write_bytes
 
 
 class AssetTransformView(APIView):
@@ -35,14 +35,13 @@ class AssetTransformView(APIView):
         self.check_object_permissions(request, asset)
         req_data = request.data if isinstance(request.data, dict) else {}
 
-        path = get_storage_path(asset.storage_key)
-        if not path.exists():
+        if not storage_exists(asset.storage_key):
             raise DocuPolishError("Asset file not found.", code="asset_missing", status_code=404)
 
         rotate_deg = int(req_data.get("rotate_deg", 0)) % 360
         crop = req_data.get("crop")  # optional {x, y, width, height} in normalized 0..1
 
-        with Image.open(path) as img:
+        with Image.open(io.BytesIO(read_bytes(asset.storage_key))) as img:
             out_img = img.copy()
             if isinstance(crop, dict):
                 w, h = out_img.size

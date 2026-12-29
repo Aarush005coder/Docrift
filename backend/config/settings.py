@@ -9,7 +9,8 @@ from typing import Any
 
 import dj_database_url
 import environ
-from huey import SqliteHuey
+from django.core.exceptions import ImproperlyConfigured
+from huey import RedisHuey, SqliteHuey
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 REPO_ROOT = BASE_DIR.parent
@@ -20,25 +21,44 @@ env = environ.Env(
     DJANGO_TIME_ZONE=(str, "UTC"),
     MAX_UPLOAD_MB=(int, 10),
     MAX_IMAGES_PER_DOC=(int, 20),
+    OCR_PAGE_TIMEOUT_SECONDS=(int, 30),
     OPENROUTER_ENABLED=(bool, False),
     OPENROUTER_BASE_URL=(str, "https://openrouter.ai/api/v1"),
     OPENROUTER_MODEL=(str, ""),
+    OPENROUTER_NVIDIA_ALTERNATIVES_ENABLED=(bool, False),
     OPENROUTER_DAILY_GLOBAL_LIMIT=(int, 50),
     OPENROUTER_DAILY_USER_LIMIT=(int, 15),
     OLLAMA_ENABLED=(bool, False),
     OLLAMA_BASE_URL=(str, "http://localhost:11434"),
     OLLAMA_MODEL=(str, ""),
+    BREVO_SMTP_HOST=(str, "smtp-relay.brevo.com"),
+    BREVO_SMTP_PORT=(int, 587),
+    BREVO_SMTP_LOGIN=(str, ""),
+    BREVO_SMTP_KEY=(str, ""),
+    DEFAULT_FROM_EMAIL=(str, ""),
+    DEFAULT_FROM_NAME=(str, "Docrift"),
 )
 
-env_file = REPO_ROOT / ".env"
-if env_file.exists():
-    environ.Env.read_env(str(env_file))
+for candidate_env in (BASE_DIR / ".env", REPO_ROOT / ".env"):
+    if candidate_env.exists():
+        environ.Env.read_env(str(candidate_env))
 
 SECRET_KEY = env("DJANGO_SECRET_KEY", default="dev-insecure-only-override-in-env")
 DEBUG = env("DJANGO_DEBUG")
-ALLOWED_HOSTS: list[str] = env("DJANGO_ALLOWED_HOSTS")
+ALLOWED_HOSTS: list[str] = list(env("DJANGO_ALLOWED_HOSTS"))
+RENDER_EXTERNAL_HOSTNAME = env("RENDER_EXTERNAL_HOSTNAME", default="").strip()
+if RENDER_EXTERNAL_HOSTNAME and RENDER_EXTERNAL_HOSTNAME not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
 
 TESTING = "pytest" in sys.modules or "test" in sys.argv
+
+if not DEBUG and not TESTING:
+    if SECRET_KEY == "dev-insecure-only-override-in-env" or len(SECRET_KEY) < 32:
+        raise ImproperlyConfigured(
+            "DJANGO_SECRET_KEY must be set to a cryptographically strong secret (32+ chars) when DJANGO_DEBUG=False."
+        )
+    if not ALLOWED_HOSTS:
+        raise ImproperlyConfigured("DJANGO_ALLOWED_HOSTS must contain at least one host in production.")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -65,6 +85,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "config.middleware.RequestIdMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -93,11 +114,31 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-# Database: SQLite for dev, PostgreSQL via DATABASE_URL for production
-DATABASE_URL = env("DATABASE_URL", default="")
+# Database: SQLite for local dev, PostgreSQL via DATABASE_URL for production
+DATABASE_URL = env("DATABASE_URL", default="").strip()
+DB_SSL_REQUIRE = env.bool(
+    "DB_SSL_REQUIRE",
+    default=(
+        not DEBUG
+        and not TESTING
+        and bool(DATABASE_URL)
+        and "localhost" not in DATABASE_URL
+        and "127.0.0.1" not in DATABASE_URL
+        and "sslmode=" not in DATABASE_URL.lower()
+    ),
+)
 if DATABASE_URL:
-    DATABASES: dict[str, Any] = {"default": dj_database_url.parse(DATABASE_URL, conn_max_age=600)}
+    DATABASES: dict[str, Any] = {
+        "default": dj_database_url.parse(
+            DATABASE_URL,
+            conn_max_age=env.int("DB_CONN_MAX_AGE", default=600),
+            conn_health_checks=True,
+            ssl_require=DB_SSL_REQUIRE,
+        )
+    }
 else:
+    if not DEBUG and not TESTING and not env.bool("ALLOW_SQLITE_IN_PROD", default=False):
+        raise ImproperlyConfigured("DATABASE_URL (PostgreSQL) is required when DJANGO_DEBUG=False.")
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
@@ -127,11 +168,23 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
+}
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# Storage (private outside static/web root)
+# Storage (private local directory in dev; private Cloudflare R2 / S3 bucket in production)
+STORAGE_BACKEND = env("STORAGE_BACKEND", default="local").strip().lower()
 STORAGE_ROOT = Path(env("STORAGE_ROOT", default=str(REPO_ROOT / "storage")))
+STORAGE_BUCKET_NAME = env("R2_BUCKET_NAME", default=env("AWS_STORAGE_BUCKET_NAME", default="")).strip()
+STORAGE_ENDPOINT_URL = env("R2_ENDPOINT_URL", default=env("AWS_S3_ENDPOINT_URL", default="")).strip()
+STORAGE_ACCESS_KEY_ID = env("R2_ACCESS_KEY_ID", default=env("AWS_ACCESS_KEY_ID", default="")).strip()
+STORAGE_SECRET_ACCESS_KEY = env("R2_SECRET_ACCESS_KEY", default=env("AWS_SECRET_ACCESS_KEY", default="")).strip()
+STORAGE_REGION = env("R2_REGION", default=env("AWS_S3_REGION_NAME", default="auto")).strip() or "auto"
+STORAGE_KEY_PREFIX = env("STORAGE_KEY_PREFIX", default="docrift").strip().strip("/")
+STORAGE_SIGNED_URL_TTL = max(30, env.int("STORAGE_SIGNED_URL_TTL", default=120))
 MAX_UPLOAD_BYTES = env("MAX_UPLOAD_MB") * 1024 * 1024
 MAX_IMAGES_PER_DOC = env("MAX_IMAGES_PER_DOC")
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -140,12 +193,16 @@ MAX_DOCX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
 # External tools
 LIBREOFFICE_PATH = env("LIBREOFFICE_PATH", default="")
 MERMAID_CLI_PATH = env("MERMAID_CLI_PATH", default="")
+TESSERACT_CMD = env("TESSERACT_CMD", default=env("TESSERACT_PATH", default=""))
+TESSDATA_DIR = env("TESSDATA_DIR", default="")
+OCR_PAGE_TIMEOUT_SECONDS = max(5, int(env("OCR_PAGE_TIMEOUT_SECONDS")))
 
-# AI Provider configuration (Cloud AI off by default)
+# AI Provider configuration (Cloud AI requires explicit user consent & free-only allowlist)
 OPENROUTER_ENABLED = env("OPENROUTER_ENABLED")
 OPENROUTER_API_KEY = env("OPENROUTER_API_KEY", default="")
 OPENROUTER_BASE_URL = env("OPENROUTER_BASE_URL")
 OPENROUTER_MODEL = env("OPENROUTER_MODEL")
+OPENROUTER_NVIDIA_ALTERNATIVES_ENABLED = env("OPENROUTER_NVIDIA_ALTERNATIVES_ENABLED")
 OPENROUTER_DAILY_GLOBAL_LIMIT = env("OPENROUTER_DAILY_GLOBAL_LIMIT")
 OPENROUTER_DAILY_USER_LIMIT = env("OPENROUTER_DAILY_USER_LIMIT")
 
@@ -153,9 +210,32 @@ OLLAMA_ENABLED = env("OLLAMA_ENABLED")
 OLLAMA_BASE_URL = env("OLLAMA_BASE_URL")
 OLLAMA_MODEL = env("OLLAMA_MODEL")
 
-# Email
-EMAIL_BACKEND = env("EMAIL_BACKEND", default="django.core.mail.backends.console.EmailBackend")
-DEFAULT_FROM_EMAIL = "DocuPolish <no-reply@docupolish.local>"
+# Email & Brevo SMTP (STARTTLS on port 587; credentials live strictly in backend/.env or root .env)
+BREVO_SMTP_HOST = env("BREVO_SMTP_HOST")
+BREVO_SMTP_PORT = env("BREVO_SMTP_PORT")
+BREVO_SMTP_LOGIN = env("BREVO_SMTP_LOGIN")
+BREVO_SMTP_KEY = env("BREVO_SMTP_KEY")
+DEFAULT_FROM_NAME = env("DEFAULT_FROM_NAME")
+_raw_from_email = env("DEFAULT_FROM_EMAIL")
+DEFAULT_FROM_EMAIL = (
+    f"{DEFAULT_FROM_NAME} <{_raw_from_email}>" if _raw_from_email and "<" not in _raw_from_email else _raw_from_email
+)
+RAW_FROM_EMAIL = _raw_from_email
+EMAIL_BACKEND = env(
+    "EMAIL_BACKEND",
+    default=(
+        "django.core.mail.backends.smtp.EmailBackend"
+        if BREVO_SMTP_LOGIN and BREVO_SMTP_KEY
+        else "django.core.mail.backends.console.EmailBackend"
+    ),
+)
+EMAIL_HOST = BREVO_SMTP_HOST
+EMAIL_PORT = BREVO_SMTP_PORT
+EMAIL_HOST_USER = BREVO_SMTP_LOGIN
+EMAIL_HOST_PASSWORD = BREVO_SMTP_KEY
+EMAIL_USE_TLS = True
+EMAIL_USE_SSL = False
+EMAIL_TIMEOUT = 15
 
 # CORS & CSRF
 CORS_ALLOWED_ORIGINS = env.list(
@@ -163,19 +243,32 @@ CORS_ALLOWED_ORIGINS = env.list(
     default=["http://localhost:5173", "http://127.0.0.1:5173"],
 )
 CORS_ALLOW_CREDENTIALS = True
+CORS_EXPOSE_HEADERS = ["X-CSRFToken", "Content-Disposition", "X-Request-Id"]
 CSRF_TRUSTED_ORIGINS = env.list(
     "CSRF_TRUSTED_ORIGINS",
     default=["http://localhost:5173", "http://127.0.0.1:5173"],
 )
 
 # Cookie & Header Security
+CROSS_SITE_COOKIES = env.bool("CROSS_SITE_COOKIES", default=(not DEBUG and not TESTING))
 SESSION_COOKIE_HTTPONLY = True
-SESSION_COOKIE_SAMESITE = "Lax"
-CSRF_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_SECURE = not DEBUG and not TESTING
 CSRF_COOKIE_SECURE = not DEBUG and not TESTING
+SESSION_COOKIE_SAMESITE = "None" if (CROSS_SITE_COOKIES and SESSION_COOKIE_SECURE) else "Lax"
+CSRF_COOKIE_SAMESITE = "None" if (CROSS_SITE_COOKIES and CSRF_COOKIE_SECURE) else "Lax"
+SESSION_COOKIE_DOMAIN = env("SESSION_COOKIE_DOMAIN", default="").strip() or None
+CSRF_COOKIE_DOMAIN = env("CSRF_COOKIE_DOMAIN", default="").strip() or None
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+if not DEBUG and not TESTING:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    USE_X_FORWARDED_HOST = True
+    SECURE_SSL_REDIRECT = env.bool("SECURE_SSL_REDIRECT", default=True)
+    SECURE_REDIRECT_EXEMPT = [r"^api/health/$"]
+    SECURE_HSTS_SECONDS = env.int("SECURE_HSTS_SECONDS", default=31536000)
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
 
 # DRF
 REST_FRAMEWORK = {
@@ -196,6 +289,8 @@ REST_FRAMEWORK = {
         "auth_login": "10/min",
         "auth_register": "10/hour",
         "auth_reset": "5/hour",
+        "auth_otp_send": "20/hour",
+        "auth_otp_verify": "30/hour",
         "upload": "30/hour",
         "analyze": "20/hour",
         "export": "30/hour",
@@ -207,6 +302,8 @@ if TESTING:
         "auth_login": "1000/min",
         "auth_register": "1000/hour",
         "auth_reset": "1000/hour",
+        "auth_otp_send": "1000/min",
+        "auth_otp_verify": "1000/min",
         "upload": "1000/hour",
         "analyze": "1000/hour",
         "export": "1000/hour",
@@ -219,12 +316,21 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,
 }
 
-# Huey SQLite queue (Windows compatible, no Redis required)
-HUEY = SqliteHuey(
-    name="docupolish",
-    filename=str(BASE_DIR / "huey_queue.sqlite3"),
-    immediate=TESTING,
-)
+# Huey Queue: shared RedisHuey (Render Key Value / Valkey) in production, SqliteHuey locally
+REDIS_URL = env("REDIS_URL", default="").strip()
+if REDIS_URL and not TESTING:
+    HUEY: Any = RedisHuey(
+        "docupolish",
+        url=REDIS_URL,
+        results=True,
+        blocking=True,
+    )
+else:
+    HUEY = SqliteHuey(
+        name="docupolish",
+        filename=env("HUEY_QUEUE_PATH", default=str(BASE_DIR / "huey_queue.sqlite3")),
+        immediate=TESTING,
+    )
 
 # Structured logging (never logs document content or secrets)
 LOGGING = {

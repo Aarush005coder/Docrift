@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import User
+from apps.ai.models import AIReview
 from apps.documents.models import Document
 from apps.processing.models import ProcessingJob
 from apps.processing.tasks import run_document_analysis_task
@@ -54,6 +55,15 @@ class DocumentAnalyzeView(APIView):
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
+        if doc.ai_reviews.filter(
+            status__in=[AIReview.Status.QUEUED, AIReview.Status.RUNNING, AIReview.Status.VALIDATING]
+        ).exists():
+            raise DocuPolishError(
+                "Enhance with AI is currently reviewing this document. Wait until the review finishes before running Enhance My Doc.",
+                code="ai_review_running",
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
         # Idempotent reuse if already queued/running
         active = doc.processing_jobs.filter(
             status__in=[ProcessingJob.Status.QUEUED, ProcessingJob.Status.RUNNING]
@@ -64,9 +74,14 @@ class DocumentAnalyzeView(APIView):
                 status=status.HTTP_202_ACCEPTED,
             )
 
-        if isinstance(request.data, dict) and request.data.get("ai_mode"):
+        if isinstance(request.data, dict):
             prefs = dict(doc.preferences_json or {})
-            prefs["ai_mode"] = str(request.data["ai_mode"])
+            if request.data.get("ai_mode"):
+                prefs["ai_mode"] = str(request.data["ai_mode"])
+            if "auto_enhance" in request.data:
+                prefs["auto_enhance"] = bool(request.data["auto_enhance"])
+            else:
+                prefs.setdefault("auto_enhance", True)
             doc.preferences_json = prefs
             doc.save(update_fields=["preferences_json", "updated_at"])
 

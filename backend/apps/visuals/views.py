@@ -15,11 +15,12 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import User
-from apps.documents.models import Document
+from apps.documents.activity import record_activity
+from apps.documents.models import ActivityLog, Document
 from apps.visuals.models import GeneratedVisual, UploadedAsset
 from config.exceptions import DocuPolishError
 from config.permissions import IsObjectOwner
-from services.storage import delete_storage_key, get_storage_path, write_bytes
+from services.storage import delete_storage_key, open_storage_file, storage_exists, write_bytes
 from services.validation.upload_validator import validate_and_sanitize_image
 
 
@@ -104,6 +105,14 @@ class DocumentAssetListUploadView(APIView):
             )
             created.append(asset)
 
+        if created:
+            record_activity(
+                request.user,
+                ActivityLog.ActivityType.IMAGE_MODIFIED,
+                f"Uploaded {len(created)} image(s) to {doc.title}",
+                document=doc,
+                metadata={"count": len(created)},
+            )
         return Response(
             {"assets": UploadedAssetSerializer(created, many=True).data},
             status=status.HTTP_201_CREATED,
@@ -125,10 +134,19 @@ class AssetDetailView(APIView):
         return Response({"asset": UploadedAssetSerializer(asset).data})
 
     def delete(self, request: Request, asset_id: str) -> Response:
+        assert isinstance(request.user, User)
         asset = get_object_or_404(UploadedAsset, pk=asset_id)
         self.check_object_permissions(request, asset)
+        doc = asset.document
+        fname = asset.original_filename
         delete_storage_key(asset.storage_key)
         asset.delete()
+        record_activity(
+            request.user,
+            ActivityLog.ActivityType.IMAGE_MODIFIED,
+            f"Removed image {fname} from {doc.title}",
+            document=doc,
+        )
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -138,12 +156,11 @@ class AssetFileStreamView(APIView):
     def get(self, request: Request, asset_id: str) -> FileResponse:
         asset = get_object_or_404(UploadedAsset, pk=asset_id)
         self.check_object_permissions(request, asset)
-        path = get_storage_path(asset.storage_key)
-        if not path.exists():
+        if not storage_exists(asset.storage_key):
             raise Http404("Asset file not found.")
         resp = FileResponse(
-            path.open("rb"),
-            content_type=asset.mime_type or mimetypes.guess_type(str(path))[0] or "image/png",
+            open_storage_file(asset.storage_key),
+            content_type=asset.mime_type or mimetypes.guess_type(asset.original_filename or asset.storage_key)[0] or "image/png",
         )
         resp["X-Content-Type-Options"] = "nosniff"
         return resp
@@ -158,10 +175,9 @@ class GeneratedVisualSvgView(APIView):
         key = vis.svg_storage_key or vis.png_storage_key
         if not key:
             raise Http404("Visual artifact not found.")
-        path = get_storage_path(key)
-        if not path.exists():
+        if not storage_exists(key):
             raise Http404("Visual artifact file missing.")
         content_type = "image/svg+xml" if key.endswith(".svg") else "image/png"
-        resp = FileResponse(path.open("rb"), content_type=content_type)
+        resp = FileResponse(open_storage_file(key), content_type=content_type)
         resp["X-Content-Type-Options"] = "nosniff"
         return resp

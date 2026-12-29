@@ -42,9 +42,11 @@ class DocumentTheme(models.Model):
 
 
 class Template(models.Model):
-    """[V1] Saved document template & brand kit."""
+    """Reusable built-in or user-owned document template specification."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    slug = models.SlugField(max_length=80, unique=True, null=True, blank=True)
+    version = models.CharField(max_length=16, default="1.0.0")
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -54,13 +56,105 @@ class Template(models.Model):
     )
     name = models.CharField(max_length=120)
     description = models.CharField(max_length=255, blank=True)
+    category = models.CharField(max_length=48, default="professional", db_index=True)
+    document_type = models.CharField(max_length=32, default="general", db_index=True)
+    audience_type = models.CharField(max_length=32, default="professional", db_index=True)
+    orientation = models.CharField(max_length=16, default="portrait", db_index=True)
+    columns = models.PositiveSmallIntegerField(default=1, db_index=True)
+    ats_friendly = models.BooleanField(default=False, db_index=True)
+    is_builtin = models.BooleanField(default=False, db_index=True)
     theme = models.ForeignKey(DocumentTheme, on_delete=models.PROTECT, related_name="templates")
     brand_kit_json = models.JSONField(default=dict)
+    config_json = models.JSONField(default=dict)
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["-updated_at"]
+        ordering = ["-is_builtin", "-updated_at", "name"]
+
+
+class TemplateVersion(models.Model):
+    """Immutable versioned snapshot of a Template configuration."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    template = models.ForeignKey(Template, on_delete=models.CASCADE, related_name="versions")
+    version = models.CharField(max_length=16)
+    schema_version = models.PositiveSmallIntegerField(default=1)
+    config_json = models.JSONField(default=dict)
+    changelog = models.CharField(max_length=255, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_template_versions",
+    )
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-created_at", "-version"]
+        constraints = [
+            models.UniqueConstraint(fields=["template", "version"], name="uniq_template_version"),
+        ]
+
+
+class TemplateFavourite(models.Model):
+    """Per-user favourite template bookmark."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="template_favourites",
+    )
+    template = models.ForeignKey(Template, on_delete=models.CASCADE, related_name="favourited_by")
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "template"], name="uniq_user_template_favourite"),
+        ]
+
+
+class TemplateUsage(models.Model):
+    """Real tracked usage event when a user applies or creates a document from a template."""
+
+    class Action(models.TextChoices):
+        APPLY = "apply", "Applied to Existing Document"
+        USE_NEW = "use_new", "Created New Document"
+        REVERT = "revert", "Reverted Template"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="template_usages",
+    )
+    template = models.ForeignKey(Template, on_delete=models.CASCADE, related_name="usages")
+    template_version = models.ForeignKey(
+        TemplateVersion,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="usages",
+    )
+    document = models.ForeignKey(
+        "Document",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="template_usages",
+    )
+    action = models.CharField(max_length=16, choices=Action.choices, default=Action.APPLY)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["template", "-created_at"], name="doc_tpl_usage_tpl_idx"),
+            models.Index(fields=["user", "-created_at"], name="doc_tpl_usage_user_idx"),
+        ]
 
 
 class Document(models.Model):
@@ -104,6 +198,7 @@ class Document(models.Model):
     preferences_json = models.JSONField(default=dict)
     current_version = models.PositiveIntegerField(default=1)
     is_sample = models.BooleanField(default=False)
+    last_opened_at = models.DateTimeField(null=True, blank=True)
     deleted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(auto_now=True)
@@ -112,6 +207,7 @@ class Document(models.Model):
         ordering = ["-updated_at"]
         indexes = [
             models.Index(fields=["owner", "deleted_at", "updated_at"]),
+            models.Index(fields=["owner", "deleted_at", "last_opened_at"]),
             models.Index(fields=["owner", "status"]),
         ]
 
@@ -201,3 +297,62 @@ class DocumentBlock(models.Model):
         if not self.block_uuid:
             self.block_uuid = uuid.uuid4()
         super().save(*args, **kwargs)
+
+
+class ActivityLog(models.Model):
+    """Owner-scoped persistent user & document activity audit entry (never stores body text)."""
+
+    class ActivityType(models.TextChoices):
+        DOCUMENT_CREATED = "document_created", "Document Created"
+        DOCUMENT_UPLOADED = "document_uploaded", "Document Uploaded"
+        DOCUMENT_OPENED = "document_opened", "Document Opened"
+        DOCUMENT_ENHANCED = "document_enhanced", "Document Enhanced"
+        TEXT_EDITED = "text_edited", "Text Edited"
+        IMAGE_MODIFIED = "image_modified", "Image Inserted or Modified"
+        TABLE_UPDATED = "table_updated", "Table Created or Updated"
+        CHART_UPDATED = "chart_updated", "Chart Added or Modified"
+        FLOWCHART_UPDATED = "flowchart_updated", "Flowchart Added or Modified"
+        DOCUMENT_RENAMED = "document_renamed", "Document Renamed"
+        DOCUMENT_EXPORTED = "document_exported", "Document Exported"
+        DOCUMENT_RESTORED = "document_restored", "Document Restored"
+        DOCUMENT_DELETED = "document_deleted", "Document Moved to Trash"
+        DOCUMENT_DUPLICATED = "document_duplicated", "Document Duplicated"
+        TEMPLATE_APPLIED = "template_applied", "Template Applied"
+        TEMPLATE_REVERTED = "template_reverted", "Template Reverted"
+        SETTINGS_UPDATED = "settings_updated", "Settings Updated"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="activity_logs",
+    )
+    document = models.ForeignKey(
+        Document,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="activity_logs",
+    )
+    document_title_snapshot = models.CharField(max_length=255, blank=True)
+    activity_type = models.CharField(
+        max_length=32,
+        choices=ActivityType.choices,
+        db_index=True,
+    )
+    title = models.CharField(max_length=255)
+    metadata_json = models.JSONField(default=dict)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["user", "-created_at"], name="documents_act_user_created_idx"),
+            models.Index(
+                fields=["user", "activity_type", "-created_at"],
+                name="documents_act_user_type_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.activity_type}: {self.title}"

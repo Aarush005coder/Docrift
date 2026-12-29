@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { AlertCircle } from 'lucide-react';
 import { AppHeader } from '../components/layout/AppHeader';
 import { useAuth } from '../features/auth/AuthProvider';
 
@@ -18,9 +19,7 @@ export function ErrorPage({
       <main className="flex-1 flex items-center justify-center px-gutter-md py-section">
         <section className="w-full max-w-[460px] bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-xl text-center flex flex-col items-center gap-gutter-md">
           <span className="w-[48px] h-[48px] rounded-full bg-light-surface-container-low border border-light-outline-variant flex items-center justify-center text-light-primary">
-            <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
-              error_outline
-            </span>
+            <AlertCircle className="w-6 h-6" aria-hidden="true" />
           </span>
           <span className="font-mono text-label-sm text-light-on-surface-variant">{code}</span>
           <h1 className="font-headline text-headline-md text-light-on-surface">{title}</h1>

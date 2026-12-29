@@ -4,6 +4,7 @@ from apps.editor.views import (
     DocumentBlockCreateView,
     DocumentBlockDetailView,
     DocumentContentView,
+    DocumentVersionDetailView,
     DocumentVersionRestoreView,
     DocumentVersionsListView,
 )
@@ -30,8 +31,18 @@ urlpatterns = [
         name="document-versions",
     ),
     path(
+        "documents/<uuid:doc_id>/versions/<uuid:version_id>/",
+        DocumentVersionDetailView.as_view(),
+        name="document-version-detail",
+    ),
+    path(
         "documents/<uuid:doc_id>/versions/<uuid:version_id>/restore/",
         DocumentVersionRestoreView.as_view(),
         name="document-version-restore",
+    ),
+    path(
+        "documents/<uuid:doc_id>/restore/<uuid:version_id>/",
+        DocumentVersionRestoreView.as_view(),
+        name="document-version-restore-alias",
     ),
 ]

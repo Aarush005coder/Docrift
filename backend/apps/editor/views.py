@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
+import re
 import uuid
 from typing import Any
 
 import nh3
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
@@ -14,7 +17,13 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import User
-from apps.documents.models import Document, DocumentVersion
+from apps.documents.activity import (
+    classify_content_edit_activity,
+    compute_version_diff,
+    mark_document_opened,
+    record_activity,
+)
+from apps.documents.models import ActivityLog, Document, DocumentVersion
 from apps.documents.services import save_document_version
 from apps.documents.views import DocumentThemeSerializer
 from apps.visuals.models import GeneratedVisual
@@ -23,9 +32,15 @@ from config.permissions import IsObjectOwner
 from schemas.document import DocumentBlockSchema
 from services.chart_generation.renderer import render_chart_assets
 from services.diagram_generation.renderer import render_diagram_assets
+from services.document_generation.auto_enhancer import apply_audience_formatting
+from services.extraction.import_report import sanitize_import_report_for_client
 
 
 class DocumentVersionMetaSerializer(serializers.ModelSerializer[DocumentVersion]):
+    block_count = serializers.SerializerMethodField()
+    diff_summary = serializers.SerializerMethodField()
+    document_title = serializers.SerializerMethodField()
+
     class Meta:
         model = DocumentVersion
         fields = [
@@ -34,8 +49,140 @@ class DocumentVersionMetaSerializer(serializers.ModelSerializer[DocumentVersion]
             "kind",
             "summary",
             "content_hash",
+            "block_count",
+            "document_title",
+            "diff_summary",
             "created_at",
         ]
+
+    def get_block_count(self, obj: DocumentVersion) -> int:
+        blocks = obj.content_json.get("blocks", []) if isinstance(obj.content_json, dict) else []
+        return len(blocks) if isinstance(blocks, list) else 0
+
+    def get_document_title(self, obj: DocumentVersion) -> str:
+        if isinstance(obj.content_json, dict) and obj.content_json.get("title"):
+            return str(obj.content_json["title"])
+        return obj.document.title
+
+    def get_diff_summary(self, obj: DocumentVersion) -> str:
+        prev_map = self.context.get("prev_by_num")
+        if not isinstance(prev_map, dict):
+            return obj.summary or ""
+        prev = prev_map.get(obj.version_number - 1)
+        if not prev:
+            return "Initial extracted version" if obj.version_number == 1 else (obj.summary or "")
+        return str(compute_version_diff(prev.content_json, obj.content_json)["summary_text"])
+
+
+_SAFE_HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+_SAFE_FONT_RE = re.compile(r"^[A-Za-z0-9 _-]{1,64}$")
+
+
+def _clean_hex(val: Any) -> str | None:
+    s = str(val or "").strip()
+    return s.upper() if _SAFE_HEX_RE.match(s) else None
+
+
+def _sanitize_meta(raw_meta: Any) -> dict[str, Any]:
+    if not isinstance(raw_meta, dict):
+        return {}
+    cleaned_meta = dict(raw_meta)
+
+    if isinstance(raw_meta.get("rich_runs"), list):
+        safe_runs: list[dict[str, Any]] = []
+        for raw_run in raw_meta["rich_runs"][:400]:
+            if not isinstance(raw_run, dict):
+                continue
+            txt = raw_run.get("text")
+            if not isinstance(txt, str):
+                continue
+            run: dict[str, Any] = {"text": nh3.clean(txt, tags=set())}
+            for flag in ("bold", "italic", "underline", "strike", "superscript", "subscript"):
+                if raw_run.get(flag):
+                    run[flag] = True
+            font = str(raw_run.get("font_family") or "").strip()
+            if font and _SAFE_FONT_RE.match(font):
+                run["font_family"] = font
+            if raw_run.get("font_size_pt") is not None:
+                try:
+                    sz = float(raw_run["font_size_pt"])
+                    run["font_size_pt"] = max(6.0, min(96.0, round(sz, 1)))
+                except (TypeError, ValueError):
+                    pass
+            if raw_run.get("font_weight") is not None:
+                try:
+                    wt = int(raw_run["font_weight"])
+                    run["font_weight"] = max(100, min(900, wt))
+                except (TypeError, ValueError):
+                    pass
+            color = _clean_hex(raw_run.get("color"))
+            if color:
+                run["color"] = color
+            hl = _clean_hex(raw_run.get("highlight"))
+            if hl:
+                run["highlight"] = hl
+            safe_runs.append(run)
+        cleaned_meta["rich_runs"] = safe_runs
+
+    if isinstance(raw_meta.get("paragraph_format"), dict):
+        pf = raw_meta["paragraph_format"]
+        safe_pf: dict[str, Any] = {}
+        if pf.get("align") in ("left", "center", "right", "justify"):
+            safe_pf["align"] = pf["align"]
+        if pf.get("direction") in ("ltr", "rtl"):
+            safe_pf["direction"] = pf["direction"]
+        if pf.get("semantic_role") in (
+            "normal",
+            "title",
+            "subtitle",
+            "h1",
+            "h2",
+            "h3",
+            "h4",
+            "caption",
+            "quote",
+            "callout",
+        ):
+            safe_pf["semantic_role"] = pf["semantic_role"]
+        for num_key, lo, hi in (
+            ("line_spacing", 0.8, 3.0),
+            ("space_before_pt", 0.0, 120.0),
+            ("space_after_pt", 0.0, 120.0),
+            ("indent_left_pt", 0.0, 240.0),
+            ("indent_right_pt", 0.0, 240.0),
+            ("first_line_indent_pt", -72.0, 144.0),
+        ):
+            if pf.get(num_key) is not None:
+                try:
+                    val = float(pf[num_key])
+                    safe_pf[num_key] = max(lo, min(hi, round(val, 2)))
+                except (TypeError, ValueError):
+                    pass
+        if isinstance(pf.get("item_levels"), list):
+            safe_pf["item_levels"] = [
+                max(0, min(4, int(lvl)))
+                for lvl in pf["item_levels"][:200]
+                if isinstance(lvl, (int, float))
+            ]
+        cleaned_meta["paragraph_format"] = safe_pf
+
+    if isinstance(raw_meta.get("element_style"), dict):
+        es = raw_meta["element_style"]
+        safe_es: dict[str, Any] = {}
+        if es.get("align") in ("left", "center", "right"):
+            safe_es["align"] = es["align"]
+        if es.get("table_cell_align") in ("left", "center", "right"):
+            safe_es["table_cell_align"] = es["table_cell_align"]
+        if es.get("table_border_style") in ("grid", "horizontal", "minimal"):
+            safe_es["table_border_style"] = es["table_border_style"]
+        if isinstance(es.get("lock_aspect"), bool):
+            safe_es["lock_aspect"] = es["lock_aspect"]
+        if es.get("height_px") is not None:
+            with contextlib.suppress(TypeError, ValueError):
+                safe_es["height_px"] = max(60, min(800, int(es["height_px"])))
+        cleaned_meta["element_style"] = safe_es
+
+    return cleaned_meta
 
 
 def _sanitize_block_text(block: dict[str, Any]) -> dict[str, Any]:
@@ -46,6 +193,8 @@ def _sanitize_block_text(block: dict[str, Any]) -> dict[str, Any]:
         cleaned["caption"] = nh3.clean(cleaned["caption"], tags=set())
     if "alt_text" in cleaned and isinstance(cleaned["alt_text"], str):
         cleaned["alt_text"] = nh3.clean(cleaned["alt_text"], tags=set())
+    if "meta" in cleaned:
+        cleaned["meta"] = _sanitize_meta(cleaned["meta"])
     return cleaned
 
 
@@ -92,12 +241,31 @@ class DocumentContentView(APIView):
         if not latest:
             raise DocuPolishError("Document has no extracted content yet.", code="no_content")
 
+        # Auto-upgrade pre-existing un-structured documents once when opened,
+        # without ever touching documents that already have manual edits or heading_styles.
+        prefs = doc.preferences_json if isinstance(doc.preferences_json, dict) else {}
+        fmt_cfg = prefs.get("formatting_settings") if isinstance(prefs.get("formatting_settings"), dict) else {}
+        has_structured_styles = bool(isinstance(fmt_cfg.get("heading_styles"), dict) and fmt_cfg["heading_styles"])
+        has_manual_edits = doc.versions.filter(kind=DocumentVersion.Kind.MANUAL_EDIT).exists()
+        if not has_structured_styles and not has_manual_edits and isinstance(latest.content_json, dict):
+            raw_blocks = latest.content_json.get("blocks", [])
+            if isinstance(raw_blocks, list) and raw_blocks:
+                parsed_blocks = [DocumentBlockSchema.model_validate(b) for b in raw_blocks]
+                formatted_blocks, _ = apply_audience_formatting(doc, parsed_blocks)
+                latest.content_json = {**latest.content_json, "blocks": formatted_blocks}
+                latest.save(update_fields=["content_json"])
+                doc.refresh_from_db()
+
+        mark_document_opened(doc)
+
         payload: dict[str, Any] = {
             "document_id": str(doc.id),
             "title": doc.title,
             "version_number": latest.version_number,
+            "last_opened_at": doc.last_opened_at.isoformat() if doc.last_opened_at else None,
+            "updated_at": doc.updated_at.isoformat(),
             "content_json": latest.content_json,
-            "import_report": latest.import_report_json,
+            "import_report": sanitize_import_report_for_client(latest.import_report_json),
             "theme": DocumentThemeSerializer(doc.theme).data if doc.theme else None,
             "preferences": doc.preferences_json,
         }
@@ -122,7 +290,8 @@ class DocumentContentView(APIView):
         raw_content = dict(req_data["content_json"])
         blocks = [_sanitize_block_text(b) for b in raw_content.get("blocks", [])]
 
-        # Re-render any chart/diagram block whose spec changed or lacks visual_id
+        # Re-render any chart/diagram block whose spec changed or lacks visual_id;
+        # never automatically overwrite an already confirmed visual unless its spec changed.
         for b in blocks:
             if b.get("type") in ("chart", "flowchart", "diagram", "timeline") and b.get("visual_spec"):
                 existing_id = b.get("visual_id")
@@ -130,12 +299,20 @@ class DocumentContentView(APIView):
                 if existing_id:
                     gv = GeneratedVisual.objects.filter(pk=existing_id, document=doc).first()
                     if not gv or gv.spec_json != b.get("visual_spec"):
-                        needs_render = True
+                        # Confirmed visual spec kept intact when stored visual exists; only re-render unconfirmed edits
+                        needs_render = not (bool(b.get("is_confirmed")) and bool(gv))
                 if needs_render:
-                    _sync_block_visual(b, doc)
+                    try:
+                        _sync_block_visual(b, doc)
+                        b["render_status"] = "ready"
+                    except Exception:
+                        b["render_status"] = "failed"
 
         raw_content["blocks"] = blocks
         summary = str(req_data.get("summary") or "Autosave edit")[:255]
+        prev_ver = doc.versions.filter(version_number=doc.current_version).first()
+        prev_blocks = list((prev_ver.content_json or {}).get("blocks", [])) if prev_ver else []
+
         new_ver = save_document_version(
             doc,
             request.user,
@@ -143,6 +320,14 @@ class DocumentContentView(APIView):
             content_json=raw_content,
             kind=DocumentVersion.Kind.MANUAL_EDIT,
             summary=summary,
+        )
+        act_type = classify_content_edit_activity(prev_blocks, blocks, summary)
+        record_activity(
+            request.user,
+            act_type,
+            f"{summary} on {doc.title}",
+            document=doc,
+            metadata={"version_number": new_ver.version_number, "summary": summary},
         )
         return Response(
             {
@@ -189,6 +374,14 @@ class DocumentBlockCreateView(APIView):
             content_json=content_copy,
             summary=f"Inserted {validated_blk['type']} block",
         )
+        act_type = classify_content_edit_activity([], [validated_blk], str(validated_blk["type"]))
+        record_activity(
+            request.user,
+            act_type,
+            f"Added {validated_blk['type']} to {doc.title}",
+            document=doc,
+            metadata={"version_number": new_ver.version_number, "block_type": str(validated_blk["type"])},
+        )
         return Response(
             {"block": validated_blk, "version_number": new_ver.version_number},
             status=status.HTTP_201_CREATED,
@@ -231,6 +424,14 @@ class DocumentBlockDetailView(APIView):
             content_json=content_copy,
             summary=f"Updated {validated['type']} block",
         )
+        act_type = classify_content_edit_activity([], [validated], str(validated["type"]))
+        record_activity(
+            request.user,
+            act_type,
+            f"Updated {validated['type']} in {doc.title}",
+            document=doc,
+            metadata={"version_number": new_ver.version_number, "block_type": str(validated["type"])},
+        )
         return Response({"block": validated, "version_number": new_ver.version_number})
 
     def delete(self, request: Request, doc_id: str, block_id: str) -> Response:
@@ -256,6 +457,13 @@ class DocumentBlockDetailView(APIView):
             content_json=content_copy,
             summary="Removed block",
         )
+        record_activity(
+            request.user,
+            ActivityLog.ActivityType.TEXT_EDITED,
+            f"Removed block from {doc.title}",
+            document=doc,
+            metadata={"version_number": new_ver.version_number},
+        )
         return Response({"version_number": new_ver.version_number})
 
 
@@ -270,15 +478,52 @@ class DocumentVersionsListView(APIView):
         qs = doc.versions.order_by("-version_number")
         paginator = PageNumberPagination()
         page = paginator.paginate_queryset(qs, request, view=self)
-        data = DocumentVersionMetaSerializer(page if page is not None else qs, many=True).data
+        rows = list(page if page is not None else qs)
+        needed_prev_nums = [max(1, r.version_number - 1) for r in rows if r.version_number > 1]
+        prev_versions = (
+            doc.versions.filter(version_number__in=needed_prev_nums) if needed_prev_nums else []
+        )
+        prev_by_num = {pv.version_number: pv for pv in prev_versions}
+        data = DocumentVersionMetaSerializer(rows, many=True, context={"prev_by_num": prev_by_num}).data
         if page is not None:
             return paginator.get_paginated_response(data)
         return Response({"count": qs.count(), "results": data})
 
 
+class DocumentVersionDetailView(APIView):
+    permission_classes = [IsAuthenticated, IsObjectOwner]
+
+    def get(self, request: Request, doc_id: str, version_id: str) -> Response:
+        doc = get_object_or_404(Document, pk=doc_id, deleted_at__isnull=True)
+        self.check_object_permissions(request, doc)
+        target_ver = get_object_or_404(DocumentVersion, pk=version_id, document=doc)
+        prev_ver = doc.versions.filter(version_number=target_ver.version_number - 1).first()
+        current_ver = doc.versions.filter(version_number=doc.current_version).first()
+        prev_map = {prev_ver.version_number: prev_ver} if prev_ver else {}
+        return Response(
+            {
+                "version": DocumentVersionMetaSerializer(
+                    target_ver, context={"prev_by_num": prev_map}
+                ).data,
+                "content_json": target_ver.content_json,
+                "diff_from_previous": (
+                    compute_version_diff(prev_ver.content_json, target_ver.content_json)
+                    if prev_ver
+                    else None
+                ),
+                "diff_vs_current": (
+                    compute_version_diff(target_ver.content_json, current_ver.content_json)
+                    if current_ver
+                    else None
+                ),
+            }
+        )
+
+
 class DocumentVersionRestoreView(APIView):
     permission_classes = [IsAuthenticated, IsObjectOwner]
 
+    @transaction.atomic
     def post(self, request: Request, doc_id: str, version_id: str) -> Response:
         assert isinstance(request.user, User)
         doc = get_object_or_404(Document, pk=doc_id, deleted_at__isnull=True)
@@ -292,9 +537,22 @@ class DocumentVersionRestoreView(APIView):
             kind=DocumentVersion.Kind.RESTORE,
             summary=f"Restored version {target_ver.version_number}",
         )
+        mark_document_opened(doc)
+        record_activity(
+            request.user,
+            ActivityLog.ActivityType.DOCUMENT_RESTORED,
+            f"Restored '{doc.title}' to v{target_ver.version_number} (saved as v{restored.version_number})",
+            document=doc,
+            metadata={
+                "restored_from_version": target_ver.version_number,
+                "new_version_number": restored.version_number,
+            },
+        )
         return Response(
             {
                 "version_number": restored.version_number,
+                "restored_from_version": target_ver.version_number,
+                "saved_at": restored.created_at,
                 "content_json": restored.content_json,
             }
         )

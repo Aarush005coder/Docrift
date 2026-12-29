@@ -24,22 +24,34 @@ def default_processing_stages() -> list[dict[str, str]]:
             "detail": "Waiting to map headings, numbers, and sequences",
         },
         {
+            "key": "formatting",
+            "label": "Applying audience-based formatting",
+            "status": "pending",
+            "detail": "Waiting to configure audience typography and hierarchy",
+        },
+        {
             "key": "identifying",
             "label": "Identifying visual opportunities",
             "status": "pending",
-            "detail": "Waiting to evaluate charts, diagrams, and image placements",
+            "detail": "Waiting to evaluate charts, diagrams, illustrations, and image placements",
         },
         {
             "key": "generating",
             "label": "Generating visual elements",
             "status": "pending",
-            "detail": "Waiting to render charts, diagrams, and previews",
+            "detail": "Waiting to render grounded charts, diagrams, and illustrations",
+        },
+        {
+            "key": "inserting",
+            "label": "Inserting visuals into document",
+            "status": "pending",
+            "detail": "Waiting to place approved visuals into editable draft",
         },
         {
             "key": "preparing",
-            "label": "Preparing preview",
+            "label": "Preparing final preview",
             "status": "pending",
-            "detail": "Waiting to assemble editable document state",
+            "detail": "Waiting to assemble enhanced editable workspace",
         },
     ]
 

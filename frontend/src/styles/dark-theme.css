@@ -1,0 +1,247 @@
+/* Docrift Linear/Notion-inspired Dark Theme & Semantic Surface Overrides */
+
+html:not(.reduce-motion) body,
+html:not(.reduce-motion) header,
+html:not(.reduce-motion) aside,
+html:not(.reduce-motion) main,
+html:not(.reduce-motion) section,
+html:not(.reduce-motion) article {
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html body,
+  html header,
+  html aside,
+  html main,
+  html section,
+  html article {
+    transition: none !important;
+  }
+}
+
+html.dark {
+  --dp-surface: #0b0d12;
+  --dp-surface-secondary: #11151d;
+  --dp-surface-lowest: #171c26;
+  --dp-surface-low: #11151d;
+  --dp-border: #262d3a;
+  --dp-primary: #6366f1;
+  --dp-primary-hover: #4f46e5;
+  --dp-on-surface: #f5f7fa;
+  --dp-on-surface-variant: #a1a9b8;
+  color-scheme: dark;
+}
+
+html.dark body {
+  background-color: #0b0d12 !important;
+  color: #f5f7fa !important;
+}
+
+/* Primary & Secondary Backgrounds */
+html.dark .bg-light-surface,
+html.dark .bg-light-background,
+html.dark .bg-light-surface-bright,
+html.dark .bg-\[\#FCF8FF\] {
+  background-color: #0b0d12 !important;
+}
+
+html.dark .bg-light-surface-container-low,
+html.dark .bg-\[\#F8F7FC\],
+html.dark .bg-slate-50,
+html.dark .bg-gray-50 {
+  background-color: #11151d !important;
+}
+
+html.dark .bg-light-surface-container-lowest,
+html.dark .bg-light-surface-container-lowest\/95,
+html.dark .bg-light-surface-container-lowest\/90,
+html.dark .bg-white,
+html.dark .bg-white\/95,
+html.dark .bg-white\/90,
+html.dark .bg-white\/80 {
+  background-color: #171c26 !important;
+}
+
+html.dark .bg-light-surface-container,
+html.dark .bg-light-surface-container-high,
+html.dark .bg-\[\#F5F2FF\],
+html.dark .bg-\[\#EEF2FF\] {
+  background-color: #1e2534 !important;
+}
+
+html.dark .hover\:bg-light-surface-container-low:hover,
+html.dark .hover\:bg-light-surface-container:hover,
+html.dark .hover\:bg-light-surface:hover,
+html.dark .hover\:bg-white:hover,
+html.dark .hover\:bg-slate-50:hover {
+  background-color: #232b3b !important;
+}
+
+/* Text & Ink Tokens */
+html.dark .text-light-on-surface,
+html.dark .text-light-on-background,
+html.dark .text-slate-900,
+html.dark .text-slate-800,
+html.dark .text-gray-900,
+html.dark .text-gray-800,
+html.dark .text-\[\#1B1B24\] {
+  color: #f5f7fa !important;
+}
+
+html.dark .text-light-on-surface-variant,
+html.dark .text-light-secondary,
+html.dark .text-slate-700,
+html.dark .text-slate-600,
+html.dark .text-slate-500,
+html.dark .text-gray-600,
+html.dark .text-gray-500 {
+  color: #a1a9b8 !important;
+}
+
+html.dark .hover\:text-light-on-surface:hover {
+  color: #f5f7fa !important;
+}
+
+html.dark .text-light-primary {
+  color: #818cf8 !important;
+}
+
+html.dark .bg-light-primary {
+  background-color: #4f46e5 !important;
+  color: #ffffff !important;
+}
+
+html.dark .hover\:bg-light-primary-container:hover,
+html.dark .bg-light-primary-container {
+  background-color: #4338ca !important;
+  color: #ffffff !important;
+}
+
+html.dark .text-light-on-primary {
+  color: #ffffff !important;
+}
+
+/* Borders */
+html.dark .border-light-outline-variant,
+html.dark .border-light-outline,
+html.dark .border-light-outline-variant\/80,
+html.dark .border-light-outline-variant\/70,
+html.dark .border-light-outline-variant\/60,
+html.dark .border-light-outline-variant\/50,
+html.dark .border-light-outline-variant\/40,
+html.dark .border-light-outline-variant\/30,
+html.dark .border-slate-200,
+html.dark .border-gray-200,
+html.dark .border-\[\#C7C4D8\],
+html.dark .divide-light-outline-variant > :not([hidden]) ~ :not([hidden]) {
+  border-color: #262d3a !important;
+}
+
+html.dark .border-light-primary {
+  border-color: #6366f1 !important;
+}
+
+html.dark .ring-light-primary {
+  --tw-ring-color: #6366f1 !important;
+}
+
+/* Semantic Status Pills & Containers */
+html.dark .bg-success-container,
+html.dark .bg-emerald-50 {
+  background-color: #132a1f !important;
+}
+
+html.dark .text-on-success-container,
+html.dark .text-emerald-700,
+html.dark .text-emerald-600 {
+  color: #6ee7b7 !important;
+}
+
+html.dark .border-emerald-200 {
+  border-color: #1f4d36 !important;
+}
+
+html.dark .bg-warning-container {
+  background-color: #2d220d !important;
+}
+
+html.dark .text-on-warning-container {
+  color: #fcd34d !important;
+}
+
+html.dark .bg-light-error-container,
+html.dark .bg-rose-50 {
+  background-color: #32151b !important;
+}
+
+html.dark .text-light-on-error-container,
+html.dark .text-light-error,
+html.dark .text-rose-800 {
+  color: #fda4af !important;
+}
+
+/* Native Inputs, Textareas & Selects outside physical paper */
+html.dark input:not([type='checkbox']):not([type='radio']):not([type='color']),
+html.dark textarea,
+html.dark select {
+  background-color: #11151d;
+  color: #f5f7fa;
+  border-color: #262d3a;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #7c8598;
+}
+
+html.dark select option {
+  background-color: #171c26;
+  color: #f5f7fa;
+}
+
+/* Document Editor & Preview Visual Canvas Protection:
+   Ensure light-ink charts/PNGs remain crisp if rendered with transparent/white backgrounds */
+html.dark [data-visual-canvas='true'] {
+  background-color: #ffffff;
+  color: #1b1b24;
+  border-radius: 6px;
+}
+
+/* Export PDF/DOCX Physical Paper Preview Isolation:
+   Keep physical exported paper sheet bright & dark-inked so exported DOCX/PDF colors are accurate
+   while all surrounding Export UI chrome/sidebars/modals use Dark Mode! */
+html.dark [data-export-page] {
+  color: #1b1b24 !important;
+  --dp-surface: #ffffff;
+  --dp-surface-lowest: #ffffff;
+  --dp-surface-low: #f5f2ff;
+  --dp-on-surface: #1b1b24;
+  --dp-on-surface-variant: #464555;
+}
+
+html.dark [data-export-page] .text-light-on-surface,
+html.dark [data-export-page] .ProseMirror {
+  color: #1b1b24 !important;
+}
+
+html.dark [data-export-page] .text-light-on-surface-variant {
+  color: #464555 !important;
+}
+
+html.dark [data-export-page] .text-light-primary {
+  color: #3525cd !important;
+}
+
+html.dark [data-export-page] .bg-light-surface,
+html.dark [data-export-page] .bg-light-surface-container-lowest {
+  background-color: #ffffff !important;
+}
+
+html.dark [data-export-page] .bg-light-surface-container-low {
+  background-color: #f5f2ff !important;
+}
+
+html.dark [data-export-page] .border-light-outline-variant {
+  border-color: #d6d3e6 !important;
+}

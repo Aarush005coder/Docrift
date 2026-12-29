@@ -1,0 +1,666 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DocuPolish — Export Document</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#166534',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#92400E',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#3525CD',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#4F46E5',
+        'light-on-primary-container': '#DAD7FF',
+        'light-secondary': '#58579B',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#B6B4FF',
+        'light-on-secondary-container': '#454386',
+        'light-tertiary': '#7E3000',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#A44100',
+        'light-on-tertiary-container': '#FFD2BE',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FCF8FF',
+        'light-on-background': '#1B1B24',
+        'light-surface': '#FCF8FF',
+        'light-surface-dim': '#DCD8E5',
+        'light-surface-bright': '#FCF8FF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F5F2FF',
+        'light-surface-container': '#F0ECF9',
+        'light-surface-container-high': '#EAE6F4',
+        'light-surface-container-highest': '#E4E1EE',
+        'light-on-surface': '#1B1B24',
+        'light-surface-variant': '#E3E0F4',
+        'light-on-surface-variant': '#464555',
+        'light-outline': '#777587',
+        'light-outline-variant': '#C7C4D8',
+        'light-inverse-surface': '#302F39',
+        'light-inverse-on-surface': '#F3EFFC',
+        'light-inverse-primary': '#C3C0FF',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#C3C0FF',
+        'dark-on-primary': '#1D00A5',
+        'dark-primary-container': '#4F46E5',
+        'dark-on-primary-container': '#DAD7FF',
+        'dark-secondary': '#C3C0FF',
+        'dark-on-secondary': '#2A276A',
+        'dark-secondary-container': '#413F82',
+        'dark-on-secondary-container': '#B0AEF9',
+        'dark-tertiary': '#FFB695',
+        'dark-on-tertiary': '#571F00',
+        'dark-tertiary-container': '#A44100',
+        'dark-on-tertiary-container': '#FFD2BE',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#13121B',
+        'dark-on-background': '#E4E1EE',
+        'dark-surface': '#13121B',
+        'dark-surface-dim': '#13121B',
+        'dark-surface-bright': '#393842',
+        'dark-surface-container-lowest': '#0E0D16',
+        'dark-surface-container-low': '#1B1B24',
+        'dark-surface-container': '#1F1F28',
+        'dark-surface-container-high': '#2A2933',
+        'dark-surface-container-highest': '#35343E',
+        'dark-on-surface': '#E4E1EE',
+        'dark-surface-variant': '#464555',
+        'dark-on-surface-variant': '#C7C4D8',
+        'dark-outline': '#918FA1',
+        'dark-outline-variant': '#464555',
+        'dark-inverse-surface': '#E4E1EE',
+        'dark-inverse-on-surface': '#302F39',
+        'dark-inverse-primary': '#4D44E3',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Mulish"', 'sans-serif'],
+        'headline': ['"Mulish"', 'sans-serif'],
+        'title': ['"Radio Canada Big"', 'sans-serif'],
+        'body': ['"Radio Canada Big"', 'sans-serif'],
+        'label': ['"Radio Canada Big"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['30px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg-mobile': ['24px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '32px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Mulish:wght@500;600;700&amp;family=Radio+Canada+Big:wght@400;500;600&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    button:focus-visible, a:focus-visible, select:focus-visible { outline: 2px solid #3525CD; outline-offset: 2px; }
+    .sidebar-scroll { overscroll-behavior: contain; scrollbar-width: none; }
+    .sidebar-scroll:hover, .sidebar-scroll:focus-within { scrollbar-width: thin; scrollbar-color: #C7C4D8 transparent; }
+    .sidebar-scroll::-webkit-scrollbar { width: 6px; }
+    .sidebar-scroll::-webkit-scrollbar-track { background: transparent; }
+    .sidebar-scroll::-webkit-scrollbar-thumb { background: transparent; border-radius: 9999px; }
+    .sidebar-scroll:hover::-webkit-scrollbar-thumb, .sidebar-scroll:focus-within::-webkit-scrollbar-thumb { background: #C7C4D8; }
+    .center-scroll { overscroll-behavior: contain; }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; scroll-behavior: auto !important; } }
+  </style>
+</head>
+<body class="bg-light-surface-container-low text-light-on-surface font-body min-h-[1024px] lg:h-[1024px] lg:overflow-hidden flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen|||lg:h-[1024px]===lg:h-[100dvh]">
+
+  <!-- Top Navigation -->
+  <header class="w-full border-b border-light-outline-variant bg-light-surface-container-lowest shrink-0 z-20">
+    <div class="w-full px-gutter-md md:px-page-margin min-h-[64px] py-gutter-xs flex items-center justify-between gap-gutter-md flex-wrap">
+      <a href="../home-upload-desktop/HomeUploadDesktop.html" class="flex items-center gap-gutter-sm rounded min-w-0">
+        <span class="w-[28px] h-[28px] rounded bg-light-primary text-light-on-primary inline-flex items-center justify-center shrink-0">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">auto_awesome_mosaic</span>
+        </span>
+        <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">DocuPolish</span>
+      </a>
+
+      <nav aria-label="Workflow steps" class="hidden md:flex items-center gap-gutter-md">
+        <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">1. Upload</span>
+        <span class="text-light-outline-variant">/</span>
+        <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">2. Review</span>
+        <span class="text-light-outline-variant">/</span>
+        <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-low">3. Export</span>
+      </nav>
+
+      <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-sm min-h-[36px] rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-label text-label-lg hover:bg-light-surface-container-low transition-colors duration-state-change shrink-0">
+        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+        <span data-design-text-token="label-lg">Back to Editor</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Three-Region Fixed-Viewport Export Workspace -->
+  <main class="flex-1 min-h-0 w-full grid grid-cols-1 lg:grid-cols-[240px_1fr_340px] lg:overflow-hidden">
+
+    <!-- LEFT SIDEBAR: Fixed Outline & Page Thumbnails (Independent Scroll) -->
+    <aside aria-label="Document outline and page navigation" class="bg-light-surface-container-lowest border-b lg:border-b-0 lg:border-r border-light-outline-variant p-gutter-md flex flex-col justify-between gap-gutter-lg lg:h-full lg:overflow-y-auto sidebar-scroll min-w-0">
+      <div class="flex flex-col gap-gutter-lg">
+        <!-- Outline -->
+        <div class="flex flex-col gap-gutter-sm">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant px-gutter-sm">Document Outline</span>
+          <nav id="export-outline-nav" aria-label="Document sections" class="flex flex-col gap-gutter-xs">
+            <button type="button" data-jump-page="1" class="export-outline-btn text-left px-gutter-sm py-gutter-xs rounded bg-light-surface-container-low text-light-primary font-label text-label-md transition-colors duration-state-change">1. Executive Summary</button>
+            <button type="button" data-jump-page="2" class="export-outline-btn text-left px-gutter-sm py-gutter-xs rounded text-light-on-surface-variant hover:bg-light-surface-container-low font-body text-body-sm transition-colors duration-state-change">2. Supply Chain Emissions</button>
+            <button type="button" data-jump-page="2" class="export-outline-btn text-left pl-gutter-lg pr-gutter-sm py-gutter-xs rounded text-light-on-surface-variant hover:bg-light-surface-container-low font-body text-body-sm transition-colors duration-state-change">2.1 Facility Energy Mix</button>
+            <button type="button" data-jump-page="3" class="export-outline-btn text-left px-gutter-sm py-gutter-xs rounded text-light-on-surface-variant hover:bg-light-surface-container-low font-body text-body-sm transition-colors duration-state-change">3. Regional Efficiency</button>
+            <button type="button" data-jump-page="4" class="export-outline-btn text-left px-gutter-sm py-gutter-xs rounded text-light-on-surface-variant hover:bg-light-surface-container-low font-body text-body-sm transition-colors duration-state-change">4. Fleet &amp; Q4 Rollout</button>
+          </nav>
+        </div>
+
+        <!-- Page Thumbnails -->
+        <div class="flex flex-col gap-gutter-sm pt-gutter-md border-t border-light-outline-variant">
+          <div class="flex items-center justify-between px-gutter-sm">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Pages</span>
+            <span id="export-page-counter" data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant tabular-nums">1 / 4</span>
+          </div>
+          <div class="grid grid-cols-4 lg:grid-cols-2 gap-gutter-sm px-gutter-sm">
+            <button type="button" data-thumb-page="1" aria-current="page" class="export-thumb p-gutter-xs rounded border-2 border-light-primary bg-light-surface-container-low flex flex-col items-center gap-gutter-xs">
+              <div class="w-full h-[52px] bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-gutter-xs flex flex-col gap-gutter-xs">
+                <div class="h-[4px] w-3/4 bg-light-primary rounded-full"></div>
+                <div class="h-1 w-full bg-light-surface-container rounded-full"></div>
+                <div class="h-4 w-full bg-light-surface-container rounded-sm"></div>
+              </div>
+              <span class="font-label text-label-md text-light-primary tabular-nums">Page 1</span>
+            </button>
+            <button type="button" data-thumb-page="2" class="export-thumb p-gutter-xs rounded border border-light-outline-variant bg-light-surface flex flex-col items-center gap-gutter-xs hover:border-light-primary">
+              <div class="w-full h-[52px] bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-gutter-xs flex flex-col gap-gutter-xs">
+                <div class="h-[4px] w-2/3 bg-light-outline-variant rounded-full"></div>
+                <div class="h-4 w-full bg-light-surface-container rounded-sm"></div>
+                <div class="h-1 w-2/3 bg-light-surface-container rounded-full"></div>
+              </div>
+              <span class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Page 2</span>
+            </button>
+            <button type="button" data-thumb-page="3" class="export-thumb p-gutter-xs rounded border border-light-outline-variant bg-light-surface flex flex-col items-center gap-gutter-xs hover:border-light-primary">
+              <div class="w-full h-[52px] bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-gutter-xs flex flex-col gap-gutter-xs">
+                <div class="h-[4px] w-1/2 bg-light-outline-variant rounded-full"></div>
+                <div class="h-3 w-full bg-light-surface-container rounded-sm"></div>
+                <div class="h-2 w-5/6 bg-light-surface-container rounded-sm"></div>
+              </div>
+              <span class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Page 3</span>
+            </button>
+            <button type="button" data-thumb-page="4" class="export-thumb p-gutter-xs rounded border border-light-outline-variant bg-light-surface flex flex-col items-center gap-gutter-xs hover:border-light-primary">
+              <div class="w-full h-[52px] bg-light-surface-container-lowest border border-light-outline-variant rounded-sm p-gutter-xs flex flex-col gap-gutter-xs">
+                <div class="h-[4px] w-3/5 bg-light-outline-variant rounded-full"></div>
+                <div class="h-1 w-full bg-light-surface-container rounded-full"></div>
+                <div class="h-1 w-5/6 bg-light-surface-container rounded-full"></div>
+              </div>
+              <span class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Page 4</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="pt-gutter-sm border-t border-light-outline-variant px-gutter-sm flex items-center justify-between">
+        <span id="export-left-meta" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">A4 · Standard</span>
+        <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface tabular-nums">100%</span>
+      </div>
+    </aside>
+
+    <!-- CENTER: Independently Scrollable Multi-Page Document Preview -->
+    <section id="export-center-scroll" aria-label="Full document preview" class="min-w-0 lg:h-full lg:overflow-y-auto center-scroll p-gutter-md md:p-gutter-xl flex flex-col items-center gap-gutter-xl">
+
+      <div class="w-full max-w-[640px] flex items-center justify-between gap-gutter-sm flex-wrap">
+        <span data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface">Final Document Preview</span>
+        <span id="export-preview-meta" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums">4 pages · Professional style · A4</span>
+      </div>
+
+      <!-- Page 1 -->
+      <article id="export-page-1" data-export-page="1" class="export-page w-full max-w-[640px] bg-light-surface-container-lowest border border-light-outline-variant rounded-sm shadow-[0_4px_24px_rgba(27,27,36,0.06)] px-gutter-lg md:px-[56px] py-gutter-lg md:py-[48px] flex flex-col gap-gutter-lg shrink-0">
+        <div class="flex items-center justify-between pb-gutter-sm border-b border-light-outline-variant">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Northstar Logistics</span>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Q3 2026</span>
+        </div>
+        <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface">Q3 Sustainability &amp; Operations Report</h1>
+        <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface text-pretty">Northstar Logistics completed solar retrofits across two regional hubs and expanded electric last-mile delivery routes by 24% during Q3 2026, lowering per-shipment emissions while maintaining 99.2% on-time performance.</p>
+        <div class="rounded bg-light-surface-container-low border-l-4 border-light-primary p-gutter-md flex flex-col gap-gutter-xs">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Executive Takeaway</span>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Combined facility energy draw dropped 18.4% year-over-year while parcel throughput increased 11% across Portland and Denver.</p>
+        </div>
+        <figure class="flex flex-col gap-gutter-xs">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrAdOnSkSknM9jlqNJ_tH4OG3hhSfxuy6tKYMv6hn7xtBWPDh1duENBQRpDwtz1ECcW233ACzmwyQliRhrjBoGUmuqpiUfLeglATaV0pPCjoH9YktrG2qC3MocOjNkR96i3iT821rdosXX210yy2DGrlLWock2EhGx8VOMiUy19PnryJgD1uhfxeZw74NaSFZp3O6JwA5FktJHM79suyQTmmTeiYuMjqYZLnNyaK0vmE7pdbDrAkbT5TAcFkcQvo0LA" alt="Operations team reviewing quarterly report" class="w-full h-[180px] object-cover rounded-sm">
+          <figcaption data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Figure 1.1 — Operations leadership reviewing Q3 sustainability milestones.</figcaption>
+        </figure>
+        <div class="pt-gutter-sm border-t border-light-outline-variant flex items-center justify-between">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">1. Executive Summary</span>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Page 1 of 4</span>
+        </div>
+      </article>
+
+      <!-- Page 2 -->
+      <article id="export-page-2" data-export-page="2" class="export-page w-full max-w-[640px] bg-light-surface-container-lowest border border-light-outline-variant rounded-sm shadow-[0_4px_24px_rgba(27,27,36,0.06)] px-gutter-lg md:px-[56px] py-gutter-lg md:py-[48px] flex flex-col gap-gutter-lg shrink-0">
+        <div class="flex items-center justify-between pb-gutter-sm border-b border-light-outline-variant">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Northstar Logistics · Q3 Sustainability &amp; Operations Report</span>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">2026</span>
+        </div>
+        <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">2. Supply Chain Emissions</h2>
+        <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface text-pretty">Regional fulfillment centers reduced grid electricity draw by 18.4% during Q3 following rooftop solar commissioning in Denver and Portland. Combined facility throughput rose 11% over the same period without adding peak-hour diesel backup.</p>
+        <figure class="flex flex-col gap-gutter-xs">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCXOo7konD8gjUrfwzl4NCOear20vUgmDSVtiVOmebGfdLo2_DPP5CfKNhetTxXTtZ7_bGeKcEyfFzBWdIaW33ZLFjTKp9Hx2l-jXc3zuac8idaD3bmoGlHmpdKFKVNDZ1txGymcncAlcDsiFE69iKGEtA_zakBYK1u2OgzHbS3_b0QSSJiBRQX06LyQhx3Pil_7OU7hL3EuhkFQHjNSsGVmmya5pvDgj2FB2iNBgUAKdP22iV6-jFm-o9o1ikCNbgtkw" alt="Portland regional fulfillment hub" class="w-full h-[180px] object-cover rounded-sm">
+          <figcaption data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Figure 2.1 — Portland regional hub after skylight and LED retrofit.</figcaption>
+        </figure>
+        <div class="border border-light-outline-variant rounded-md p-gutter-md bg-light-surface flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <span data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface">2.1 Quarterly Grid vs. Solar Generation</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Q1 – Q3 2026</span>
+          </div>
+          <div class="grid grid-cols-3 gap-gutter-md pt-gutter-sm items-end h-[112px]">
+            <div class="flex flex-col items-center gap-gutter-xs h-full justify-end">
+              <div class="w-full flex items-end justify-center gap-gutter-xs h-[76px]">
+                <div class="w-6 h-[68px] bg-light-outline-variant rounded-t-sm"></div>
+                <div class="w-6 h-8 bg-light-primary rounded-t-sm"></div>
+              </div>
+              <span class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Q1 (410 MWh)</span>
+            </div>
+            <div class="flex flex-col items-center gap-gutter-xs h-full justify-end">
+              <div class="w-full flex items-end justify-center gap-gutter-xs h-[76px]">
+                <div class="w-6 h-[56px] bg-light-outline-variant rounded-t-sm"></div>
+                <div class="w-6 h-12 bg-light-primary rounded-t-sm"></div>
+              </div>
+              <span class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Q2 (385 MWh)</span>
+            </div>
+            <div class="flex flex-col items-center gap-gutter-xs h-full justify-end">
+              <div class="w-full flex items-end justify-center gap-gutter-xs h-[76px]">
+                <div class="w-6 h-11 bg-light-outline-variant rounded-t-sm"></div>
+                <div class="w-6 h-[64px] bg-light-primary rounded-t-sm"></div>
+              </div>
+              <span class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Q3 (334 MWh)</span>
+            </div>
+          </div>
+        </div>
+        <div class="pt-gutter-sm border-t border-light-outline-variant flex items-center justify-between">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">2. Supply Chain Emissions</span>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Page 2 of 4</span>
+        </div>
+      </article>
+
+      <!-- Page 3 -->
+      <article id="export-page-3" data-export-page="3" class="export-page w-full max-w-[640px] bg-light-surface-container-lowest border border-light-outline-variant rounded-sm shadow-[0_4px_24px_rgba(27,27,36,0.06)] px-gutter-lg md:px-[56px] py-gutter-lg md:py-[48px] flex flex-col gap-gutter-lg shrink-0">
+        <div class="flex items-center justify-between pb-gutter-sm border-b border-light-outline-variant">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Northstar Logistics · Q3 Sustainability &amp; Operations Report</span>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">2026</span>
+        </div>
+        <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">3. Regional Hub Efficiency &amp; Dispatch</h2>
+        <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface text-pretty">Automated dispatch routing pairs each outbound pallet load with solar-charged delivery vans before assigning remaining capacity to hybrid regional carriers.</p>
+        <div class="border border-light-outline-variant rounded overflow-hidden">
+          <table class="w-full text-left border-collapse">
+            <thead class="bg-light-surface-container-low border-b border-light-outline-variant">
+              <tr>
+                <th class="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface">Facility</th>
+                <th class="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface">Solar Share</th>
+                <th class="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface">kWh / Pallet</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-light-outline-variant">
+              <tr>
+                <td class="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface">Portland Hub</td>
+                <td class="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface tabular-nums">62%</td>
+                <td class="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface tabular-nums">1.42</td>
+              </tr>
+              <tr>
+                <td class="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface">Denver Hub</td>
+                <td class="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface tabular-nums">54%</td>
+                <td class="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface tabular-nums">1.58</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="border border-light-outline-variant rounded-md p-gutter-md bg-light-surface grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-gutter-sm">
+          <div class="p-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-center">
+            <span class="font-label text-label-md text-light-on-surface">1. Route Audit</span>
+          </div>
+          <span class="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">arrow_forward</span>
+          <div class="p-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-center">
+            <span class="font-label text-label-md text-light-on-surface">2. EV Assignment</span>
+          </div>
+          <span class="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">arrow_forward</span>
+          <div class="p-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant text-center">
+            <span class="font-label text-label-md text-light-on-surface">3. Carbon Ledger</span>
+          </div>
+        </div>
+        <div class="pt-gutter-sm border-t border-light-outline-variant flex items-center justify-between">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">3. Regional Efficiency</span>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Page 3 of 4</span>
+        </div>
+      </article>
+
+      <!-- Page 4 -->
+      <article id="export-page-4" data-export-page="4" class="export-page w-full max-w-[640px] bg-light-surface-container-lowest border border-light-outline-variant rounded-sm shadow-[0_4px_24px_rgba(27,27,36,0.06)] px-gutter-lg md:px-[56px] py-gutter-lg md:py-[48px] flex flex-col gap-gutter-lg shrink-0">
+        <div class="flex items-center justify-between pb-gutter-sm border-b border-light-outline-variant">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Northstar Logistics · Q3 Sustainability &amp; Operations Report</span>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">2026</span>
+        </div>
+        <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">4. Fleet Electrification &amp; Q4 Rollout</h2>
+        <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface text-pretty">Urban delivery vans averaged 168 miles per charge across 42 routes, outperforming baseline range projections by 9% even with summer climate-control loads.</p>
+        <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface text-pretty">In October, charger commissioning completes in Seattle; November transitions 18 regional vans to overnight off-peak charging; December publishes the audited annual carbon ledger.</p>
+        <div class="pt-gutter-sm border-t border-light-outline-variant flex items-center justify-between">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Confidential — Internal Review</span>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums">Page 4 of 4</span>
+        </div>
+      </article>
+
+    </section>
+
+    <!-- RIGHT SIDEBAR: Fixed Export Settings & Download Controls (Independent Scroll) -->
+    <aside aria-label="Export settings and download" class="bg-light-surface-container-lowest border-t lg:border-t-0 lg:border-l border-light-outline-variant p-gutter-lg flex flex-col gap-gutter-lg lg:h-full lg:overflow-y-auto sidebar-scroll min-w-0">
+
+      <div class="flex flex-col gap-gutter-xs">
+        <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Export your document</h1>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant text-balance">All 4 pages, embedded charts, tables, and images are ready.</p>
+      </div>
+
+      <!-- Pre-Export Checklist -->
+      <div class="rounded-md border border-light-outline-variant bg-light-surface p-gutter-md flex flex-col gap-gutter-xs">
+        <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface pb-gutter-xs">Pre-export checklist</span>
+        <div class="flex items-center gap-gutter-xs font-body text-body-sm text-light-on-surface">
+          <span class="material-symbols-outlined text-[16px] text-success" aria-hidden="true">check_circle</span>
+          <span>Document content ready</span>
+        </div>
+        <div class="flex items-center gap-gutter-xs font-body text-body-sm text-light-on-surface">
+          <span class="material-symbols-outlined text-[16px] text-success" aria-hidden="true">check_circle</span>
+          <span>Visual elements placed</span>
+        </div>
+        <div class="flex items-center gap-gutter-xs font-body text-body-sm text-light-on-surface">
+          <span class="material-symbols-outlined text-[16px] text-success" aria-hidden="true">check_circle</span>
+          <span>Images available</span>
+        </div>
+        <div class="flex items-center gap-gutter-xs font-body text-body-sm text-light-on-surface">
+          <span class="material-symbols-outlined text-[16px] text-success" aria-hidden="true">check_circle</span>
+          <span>Charts and diagrams ready</span>
+        </div>
+        <div class="flex items-center gap-gutter-xs font-body text-body-sm text-light-on-surface">
+          <span class="material-symbols-outlined text-[16px] text-success" aria-hidden="true">check_circle</span>
+          <span>Page formatting checked</span>
+        </div>
+      </div>
+
+      <!-- Export Settings -->
+      <div class="flex flex-col gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant">
+        <span data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface">Page &amp; Style Settings</span>
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <label for="export-style-select" class="font-body text-body-sm text-light-on-surface-variant">Document Style</label>
+          <select id="export-style-select" class="rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-md py-gutter-xs px-gutter-sm">
+            <option value="Professional" selected>Professional</option>
+            <option value="Academic">Academic</option>
+            <option value="Minimal">Minimal</option>
+            <option value="Creative">Creative</option>
+          </select>
+        </div>
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <label for="export-pagesize-select" class="font-body text-body-sm text-light-on-surface-variant">Page Size</label>
+          <select id="export-pagesize-select" class="rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-md py-gutter-xs px-gutter-sm">
+            <option value="A4" selected>A4 (210 × 297 mm)</option>
+            <option value="Letter">US Letter (8.5 × 11 in)</option>
+          </select>
+        </div>
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <label for="export-margins-select" class="font-body text-body-sm text-light-on-surface-variant">Margins</label>
+          <select id="export-margins-select" class="rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-md py-gutter-xs px-gutter-sm">
+            <option value="Standard" selected>Standard</option>
+            <option value="Narrow">Narrow</option>
+            <option value="Wide">Wide</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Download Actions -->
+      <div class="flex flex-col gap-gutter-sm">
+        <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors duration-state-change disabled:opacity-50">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">picture_as_pdf</span>
+          <span data-design-text-token="label-lg">Download as PDF</span>
+        </button>
+
+        <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm min-h-[44px] rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-label text-label-lg hover:bg-light-surface-container-low transition-colors duration-state-change disabled:opacity-50">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">description</span>
+          <span data-design-text-token="label-lg">Download as DOCX</span>
+        </button>
+      </div>
+
+      <!-- Export Progress & Success State -->
+      <div id="export-status-box" role="status" aria-live="polite" class="rounded-md bg-success-container p-gutter-md flex flex-col gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm text-on-success-container">
+          <span id="export-status-icon" class="material-symbols-outlined text-[20px]" aria-hidden="true">check_circle</span>
+          <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-success-container">PDF export complete</span>
+        </div>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-success-container tabular-nums">Q3_Operations_Report_Polished.pdf (2.4 MB) has been generated.</p>
+        <div class="w-full h-[4px] rounded-full bg-on-success-container/20 overflow-hidden">
+          <div class="h-full w-full bg-on-success-container rounded-full transition-[width] duration-300"></div>
+        </div>
+      </div>
+
+      <!-- Export Error Fallback (hidden by default) -->
+      <div id="export-error-box" role="alert" hidden class="rounded-md bg-light-error-container p-gutter-md flex items-center justify-between gap-gutter-sm">
+        <span class="font-body text-body-sm text-light-error">Export failed. Your document is safe.</span>
+        <button id="export-retry-btn" type="button" class="px-gutter-sm py-gutter-xs rounded bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-md text-light-on-surface">Retry</button>
+      </div>
+
+      <!-- File Summary -->
+      <div class="pt-gutter-md border-t border-light-outline-variant flex flex-col gap-gutter-sm">
+        <span data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface">Included in export</span>
+        <ul class="flex flex-col gap-gutter-xs text-light-on-surface-variant font-body text-body-sm tabular-nums">
+          <li class="flex items-center justify-between">
+            <span>Formatted pages</span>
+            <span class="text-light-on-surface">4</span>
+          </li>
+          <li class="flex items-center justify-between">
+            <span>Charts &amp; flowcharts</span>
+            <span class="text-light-on-surface">2</span>
+          </li>
+          <li class="flex items-center justify-between">
+            <span>Embedded images</span>
+            <span class="text-light-on-surface">2</span>
+          </li>
+          <li class="flex items-center justify-between">
+            <span>Structured tables</span>
+            <span class="text-light-on-surface">1</span>
+          </li>
+        </ul>
+      </div>
+
+    </aside>
+
+  </main>
+
+  <script>
+    (function () {
+      var backBtn = document.querySelector('header button[data-component-variant="secondary"]');
+      var pdfBtn = document.querySelector('aside button[data-component-variant="with-icon"]');
+      var docxBtn = document.querySelector('aside button[data-component-variant="secondary"]');
+      var statusBox = document.getElementById('export-status-box');
+      var statusIcon = document.getElementById('export-status-icon');
+      var statusTitle = statusBox ? statusBox.querySelector('[data-design-text-token="title-sm"]') : null;
+      var statusDesc = statusBox ? statusBox.querySelector('[data-design-text-token="body-sm"]') : null;
+      var statusBar = statusBox ? statusBox.querySelector('.bg-on-success-container.rounded-full') : null;
+      var centerScroll = document.getElementById('export-center-scroll');
+      var pageCounter = document.getElementById('export-page-counter');
+      var previewMeta = document.getElementById('export-preview-meta');
+      var leftMeta = document.getElementById('export-left-meta');
+      var styleSelect = document.getElementById('export-style-select');
+      var pageSizeSelect = document.getElementById('export-pagesize-select');
+      var marginsSelect = document.getElementById('export-margins-select');
+      var pages = document.querySelectorAll('.export-page');
+      var thumbs = document.querySelectorAll('.export-thumb');
+      var outlineBtns = document.querySelectorAll('.export-outline-btn');
+
+      if (backBtn) {
+        backBtn.addEventListener('click', function () {
+          window.location.href = '../document-editor-desktop/DocumentEditorDesktop.html';
+        });
+      }
+
+      function setActivePage(pageNum) {
+        if (pageCounter) pageCounter.textContent = pageNum + ' / 4';
+        thumbs.forEach(function (t) {
+          var active = t.getAttribute('data-thumb-page') === String(pageNum);
+          t.setAttribute('aria-current', active ? 'page' : 'false');
+          t.classList.toggle('border-2', active);
+          t.classList.toggle('border-light-primary', active);
+          t.classList.toggle('bg-light-surface-container-low', active);
+          t.classList.toggle('border', !active);
+          t.classList.toggle('border-light-outline-variant', !active);
+          t.classList.toggle('bg-light-surface', !active);
+          var lbl = t.querySelector('span');
+          if (lbl) {
+            lbl.className = active ? 'font-label text-label-md text-light-primary tabular-nums' : 'font-body text-body-sm text-light-on-surface-variant tabular-nums';
+          }
+        });
+        outlineBtns.forEach(function (b) {
+          var active = b.getAttribute('data-jump-page') === String(pageNum);
+          b.classList.toggle('bg-light-surface-container-low', active);
+          b.classList.toggle('text-light-primary', active);
+          b.classList.toggle('font-label', active);
+          b.classList.toggle('text-light-on-surface-variant', !active);
+          b.classList.toggle('font-body', !active);
+        });
+      }
+
+      function jumpToPage(pageNum) {
+        var target = document.getElementById('export-page-' + pageNum);
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        setActivePage(pageNum);
+      }
+
+      thumbs.forEach(function (t) {
+        t.addEventListener('click', function () { jumpToPage(t.getAttribute('data-thumb-page')); });
+      });
+      outlineBtns.forEach(function (b) {
+        b.addEventListener('click', function () { jumpToPage(b.getAttribute('data-jump-page')); });
+      });
+
+      if (centerScroll && 'IntersectionObserver' in window) {
+        var obs = new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              setActivePage(entry.target.getAttribute('data-export-page'));
+            }
+          });
+        }, { root: centerScroll, threshold: 0.55 });
+        pages.forEach(function (p) { obs.observe(p); });
+      }
+
+      function syncSettings() {
+        var st = styleSelect ? styleSelect.value : 'Professional';
+        var ps = pageSizeSelect ? pageSizeSelect.value : 'A4';
+        var mg = marginsSelect ? marginsSelect.value : 'Standard';
+        if (previewMeta) previewMeta.textContent = '4 pages · ' + st + ' style · ' + ps;
+        if (leftMeta) leftMeta.textContent = ps + ' · ' + mg;
+        pages.forEach(function (p) {
+          p.style.maxWidth = ps === 'Letter' ? '660px' : '640px';
+          var padX = mg === 'Narrow' ? '36px' : mg === 'Wide' ? '72px' : '56px';
+          if (window.innerWidth >= 768) {
+            p.style.paddingLeft = padX;
+            p.style.paddingRight = padX;
+          }
+          p.classList.toggle('border-t-4', st === 'Creative');
+          p.classList.toggle('border-t-light-primary', st === 'Creative');
+          p.style.fontFamily = st === 'Academic' ? 'Georgia, serif' : '';
+        });
+      }
+
+      try {
+        var savedStyle = sessionStorage.getItem('docupolish_style');
+        if (savedStyle && styleSelect) styleSelect.value = savedStyle;
+      } catch (e) {}
+      syncSettings();
+
+      [styleSelect, pageSizeSelect, marginsSelect].forEach(function (el) {
+        el?.addEventListener('change', syncSettings);
+      });
+
+      function setExporting(busy) {
+        if (pdfBtn) { pdfBtn.disabled = busy; pdfBtn.setAttribute('aria-busy', busy ? 'true' : 'false'); }
+        if (docxBtn) { docxBtn.disabled = busy; docxBtn.setAttribute('aria-busy', busy ? 'true' : 'false'); }
+      }
+
+      function triggerExport(format, fileName, sizeLabel) {
+        if (!statusBox || !statusTitle || !statusDesc || !statusBar) return;
+        setExporting(true);
+        if (statusIcon) statusIcon.textContent = 'hourglass_top';
+        statusTitle.textContent = 'Preparing ' + format + ' export...';
+        statusDesc.textContent = 'Packaging 4 formatted pages and embedded visuals.';
+        statusBar.style.width = '35%';
+        setTimeout(function () {
+          statusBar.style.width = '100%';
+          if (statusIcon) statusIcon.textContent = 'check_circle';
+          statusTitle.textContent = format + ' export complete';
+          statusDesc.textContent = fileName + ' (' + sizeLabel + ') is ready.';
+          setExporting(false);
+        }, 650);
+      }
+
+      if (pdfBtn) {
+        pdfBtn.addEventListener('click', function () {
+          triggerExport('PDF', 'Q3_Operations_Report_Polished.pdf', '2.4 MB');
+        });
+      }
+      if (docxBtn) {
+        docxBtn.addEventListener('click', function () {
+          triggerExport('DOCX', 'Q3_Operations_Report_Polished.docx', '1.8 MB');
+        });
+      }
+    })();
+  </script>
+
+
+
+</body></html>

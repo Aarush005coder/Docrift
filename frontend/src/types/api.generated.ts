@@ -605,6 +605,23 @@ export interface paths {
         patch: operations["settings_ai_partial_update"];
         trace?: never;
     };
+    "/api/settings/ai/test/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Run live non-document OpenRouter verification (zero secrets or user content sent). */
+        post: operations["settings_ai_test_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/preferences/": {
         parameters: {
             query?: never;
@@ -1676,6 +1693,24 @@ export interface operations {
         };
     };
     settings_ai_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    settings_ai_test_create: {
         parameters: {
             query?: never;
             header?: never;

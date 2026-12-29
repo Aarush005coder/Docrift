@@ -92,3 +92,19 @@ def test_diagram_renderer_rejects_unsafe_mermaid_directives(settings: object, tm
             }
         )
     assert exc.value.error_code == "unsafe_diagram_syntax"
+
+
+def test_no_ai_chart_extractor_ignores_pdf_cid_glyph_artifacts() -> None:
+    from providers.no_ai import _extract_chart_candidates
+    from schemas.document import DocumentBlockSchema
+
+    blk = DocumentBlockSchema(
+        id="b-cid",
+        type="paragraph",
+        text="यह परी(cid:5)क्षण दस्ता(cid:10)वेज़ है। Capital cost: 42000 USD; Annual savings: 14500 USD.",
+    )
+    cand = _extract_chart_candidates(blk, "Financial Summary")
+    assert cand is not None
+    labels = cand.visual_content["labels"]
+    assert all("cid" not in lbl.lower() for lbl in labels)
+    assert labels == ["Capital cost", "Annual savings"]

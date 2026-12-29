@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: DocuPolish API
+  title: Docrift API
   version: 1.0.0
   description: AI-powered privacy-first document transformation API.
 paths:
@@ -727,6 +727,18 @@ paths:
           description: No response body
     patch:
       operationId: settings_ai_partial_update
+      tags:
+      - settings
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/settings/ai/test/:
+    post:
+      operationId: settings_ai_test_create
+      description: Run live non-document OpenRouter verification (zero secrets or
+        user content sent).
       tags:
       - settings
       security:

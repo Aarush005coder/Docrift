@@ -103,20 +103,17 @@ class Command(BaseCommand):
                 "pricing_verified_free": True,
             },
         )
-        AIProviderConfiguration.objects.get_or_create(
+        AIProviderConfiguration.objects.update_or_create(
             provider_name="openrouter",
             defaults={
-                "is_enabled": False,
-                "active_model_id": "",
+                "active_model_id": "google/gemma-4-26b-a4b-it:free",
                 "allowlisted_models": [
-                    "nvidia/nemotron-3.5-super-vl:free",
-                    "google/gemma-4-31b-it:free",
                     "google/gemma-4-26b-a4b-it:free",
-                    "recursive/flint-v1.1:free",
+                    "nvidia/nemotron-3.5-super-vl:free",
+                    "nvidia/nemotron-3.5-lightning:free",
                 ],
                 "daily_global_limit": 50,
                 "daily_per_user_limit": 15,
-                "pricing_verified_free": False,
             },
         )
         self.stdout.write(self.style.SUCCESS("Seeded DocuPolish presets and AI configs."))
