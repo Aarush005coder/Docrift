@@ -495,3 +495,171 @@ def test_live_supabase_s3_roundtrip_when_configured():
         finally:
             storage.delete_storage_key(key)
             assert storage.storage_exists(key) is False
+
+
+def test_free_blueprint_zero_cost_and_paid_blueprint_preserved():
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[2]
+    free_bp = (repo_root / "render.yaml").read_text(encoding="utf-8")
+    paid_bp = (repo_root / "render.paid.yaml").read_text(encoding="utf-8")
+
+    # Default render.yaml MUST strictly use free tier ($0/month) with zero paid resources
+    assert "plan: free" in free_bp
+    assert "plan: standard" not in free_bp
+    assert "plan: starter" not in free_bp
+    assert "plan: basic-256mb" not in free_bp
+    assert "type: worker" not in free_bp
+    assert "type: keyvalue" not in free_bp
+    assert "databases:" not in free_bp
+    assert "ASYNC_EXECUTION_MODE" in free_bp and "in_process" in free_bp
+    assert "EMAIL_TRANSPORT" in free_bp and "brevo_api" in free_bp
+    assert 'WEB_CONCURRENCY' in free_bp and 'value: "1"' in free_bp
+    assert 'GUNICORN_THREADS' in free_bp and 'value: "2"' in free_bp
+
+    # Inactive paid blueprint retains original paid definitions cleanly
+    assert "INACTIVE PAID REFERENCE BLUEPRINT" in paid_bp
+    assert "docrift-worker" in paid_bp
+    assert "docrift-queue" in paid_bp
+    assert "docrift-db" in paid_bp
+    assert "plan: standard" in paid_bp
+
+
+@pytest.mark.django_db(transaction=True)
+def test_in_process_execution_locking_memory_error_and_stale_recovery():
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.accounts.models import User
+    from apps.ai.models import AIReview
+    from apps.documents.models import Document, DocumentVersion
+    from apps.exports.models import ExportJob
+    from apps.processing.models import ProcessingJob
+    from config.exceptions import DocuPolishError
+    from services.async_runner import (
+        dispatch_background_job,
+        heavy_resource_guard,
+        reconcile_stale_jobs,
+        resolve_execution_mode,
+        wait_for_in_process_jobs,
+    )
+
+    with override_settings(ASYNC_EXECUTION_MODE="invalid_mode"):
+        with pytest.raises(DocuPolishError) as exc_mode:
+            resolve_execution_mode()
+        assert exc_mode.value.error_code == "invalid_async_execution_mode"
+
+    # MemoryError inside heavy resource guard surfaces clean 503 DocuPolishError
+    with pytest.raises(DocuPolishError) as exc_oom:
+        with heavy_resource_guard("test_oom"):
+            raise MemoryError("simulated 512MB RAM exhaustion")
+    assert exc_oom.value.error_code == "memory_limit_exceeded"
+    assert exc_oom.value.status_code == 503
+
+    owner = User.objects.create_user(email="free-async@example.com", password="StrongPassword123!")
+    doc = Document.objects.create(owner=owner, title="Free Mode Doc", status=Document.Status.PROCESSING)
+    DocumentVersion.objects.create(
+        document=doc,
+        created_by=owner,
+        version_number=1,
+        content_json={"title": "Free Mode Doc", "blocks": [{"id": "b1", "type": "paragraph", "text": "Hello world"}]},
+        content_hash="abc123",
+    )
+
+    # 1. Bounded thread-pool execution in in_process mode runs real ExportJob without Huey/Redis
+    with override_settings(ASYNC_EXECUTION_MODE="in_process", ASYNC_IN_PROCESS_IMMEDIATE=False):
+        assert resolve_execution_mode() == "in_process"
+        ejob = ExportJob.objects.create(
+            document=doc,
+            owner=owner,
+            version_number=1,
+            export_format=ExportJob.Format.DOCX,
+            status=ExportJob.Status.QUEUED,
+        )
+        from apps.exports.views import execute_export_job, run_export_job_task
+
+        token = dispatch_background_job(
+            "export",
+            str(ejob.id),
+            huey_task=run_export_job_task,
+            executor_fn=execute_export_job,
+        )
+        assert token.startswith("in_process:export:")
+        assert wait_for_in_process_jobs(timeout=10.0) is True
+        ejob.refresh_from_db()
+        assert ejob.status == ExportJob.Status.COMPLETED
+        assert ejob.output_storage_key
+
+        # 2. Pre-boot orphan & timeout recovery prevents stuck jobs on Render sleep/restart
+        old_time = timezone.now() - timedelta(minutes=10)
+        pjob = ProcessingJob.objects.create(
+            document=doc,
+            owner=owner,
+            idempotency_key="orphan1",
+            status=ProcessingJob.Status.RUNNING,
+            created_at=old_time,
+            started_at=old_time,
+        )
+        stuck_export = ExportJob.objects.create(
+            document=doc,
+            owner=owner,
+            version_number=1,
+            export_format=ExportJob.Format.PDF,
+            status=ExportJob.Status.QUEUED,
+            created_at=old_time,
+        )
+        orphan_review = AIReview.objects.create(
+            document=doc,
+            owner=owner,
+            version_number=1,
+            content_hash="abc123",
+            status=AIReview.Status.RUNNING,
+            created_at=old_time,
+            started_at=old_time,
+        )
+
+        counts = reconcile_stale_jobs(
+            document=doc,
+            stale_seconds=60,
+            boot_time=timezone.now(),
+        )
+        assert counts["processing"] == 1
+        assert counts["exports"] == 1
+        assert counts["ai_reviews"] == 1
+
+        pjob.refresh_from_db()
+        stuck_export.refresh_from_db()
+        orphan_review.refresh_from_db()
+        doc.refresh_from_db()
+        assert pjob.status == ProcessingJob.Status.FAILED
+        assert pjob.error_code == "job_interrupted"
+        assert doc.status == Document.Status.FAILED
+        assert stuck_export.status == ExportJob.Status.FAILED
+        assert stuck_export.error_code == "export_interrupted"
+        assert orphan_review.status == AIReview.Status.FAILED
+
+
+@pytest.mark.django_db
+def test_free_profile_production_readiness_diagnostics():
+    from django.core.management.base import CommandError
+
+    out = io.StringIO()
+    with override_settings(
+        DEBUG=False,
+        SECRET_KEY="f" * 48,
+        STORAGE_BACKEND="local",
+        ASYNC_EXECUTION_MODE="in_process",
+        REDIS_URL="",
+        EMAIL_TRANSPORT="brevo_api",
+        BREVO_API_KEY="xkeysib-test-placeholder",
+        RAW_FROM_EMAIL="noreply@docrift.test",
+    ):
+        # Fails strict because local DB is sqlite3 and storage is local
+        with pytest.raises(CommandError):
+            call_command("check_production_readiness", profile="free", strict=True, stdout=out)
+        txt = out.getvalue()
+        assert "Deployment Profile      : free" in txt
+        assert "Async Execution Mode    : in_process" in txt
+        assert "Email Transport         : brevo_api (configured=True)" in txt
+        assert "REDIS_URL not configured" not in txt

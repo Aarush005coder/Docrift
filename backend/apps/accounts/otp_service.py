@@ -6,9 +6,11 @@ import html
 import logging
 import secrets
 import smtplib
+import time
 from datetime import timedelta
 from email.utils import formataddr
 
+import httpx
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.mail import EmailMultiAlternatives, get_connection
@@ -148,16 +150,149 @@ def _build_otp_email_bodies(
     return subject, plain_text, html_body
 
 
-def send_otp_email(
+def resolve_email_transport(explicit: str | None = None) -> str:
+    """Resolve active transactional email transport ('brevo_api' or 'smtp')."""
+    raw = str(explicit or getattr(settings, "EMAIL_TRANSPORT", "auto") or "auto").strip().lower()
+    if raw == "auto":
+        return "brevo_api" if str(getattr(settings, "BREVO_API_KEY", "") or "").strip() else "smtp"
+    if raw in {"brevo_api", "smtp"}:
+        return raw
+    raise DocuPolishError(
+        f"Unsupported EMAIL_TRANSPORT '{raw}'. Expected 'auto', 'brevo_api', or 'smtp'.",
+        code="email_misconfigured",
+        status_code=500,
+    )
+
+
+def _send_via_brevo_api(
     *,
     recipient_email: str,
-    full_name: str,
-    otp_code: str,
-    purpose: str,
-) -> None:
-    """Deliver an HTML + plain-text OTP email using Brevo STARTTLS SMTP (or locmem in explicit tests)."""
+    recipient_name: str,
+    subject: str,
+    plain_text: str,
+    html_body: str,
+    idempotency_key: str = "",
+) -> str:
+    """Send transactional email via Brevo v3 HTTPS API (port 443) with bounded transient retries."""
+    api_key = str(getattr(settings, "BREVO_API_KEY", "") or "").strip()
+    base_url = str(getattr(settings, "BREVO_API_BASE_URL", "https://api.brevo.com/v3") or "https://api.brevo.com/v3").rstrip("/")
+    raw_from = str(getattr(settings, "RAW_FROM_EMAIL", "") or "").strip()
+    from_name = str(getattr(settings, "DEFAULT_FROM_NAME", "Docrift") or "Docrift").strip()
+
+    if not api_key or not raw_from:
+        raise DocuPolishError(
+            "Email delivery via Brevo HTTPS API is not configured. Set BREVO_API_KEY and DEFAULT_FROM_EMAIL.",
+            code="email_not_configured",
+            status_code=503,
+        )
+
+    payload: dict[str, object] = {
+        "sender": {"name": from_name, "email": raw_from},
+        "to": [{"email": recipient_email, "name": recipient_name or recipient_email}],
+        "subject": subject,
+        "textContent": plain_text,
+        "htmlContent": html_body,
+    }
+    headers = {
+        "api-key": api_key,
+        "accept": "application/json",
+        "content-type": "application/json",
+    }
+    if idempotency_key:
+        headers["X-Docrift-Idempotency-Key"] = idempotency_key
+
+    retry_delays = (0.5, 1.0)
+    last_exc: Exception | None = None
+
+    with httpx.Client(timeout=15.0) as client:
+        for attempt in range(len(retry_delays) + 1):
+            try:
+                resp = client.post(f"{base_url}/smtp/email", json=payload, headers=headers)
+            except (httpx.TimeoutException, httpx.TransportError) as exc:
+                last_exc = exc
+                if attempt < len(retry_delays):
+                    time.sleep(retry_delays[attempt])
+                    continue
+                logger.warning("Brevo HTTPS API transport error (%s)", type(exc).__name__)
+                raise DocuPolishError(
+                    "Unable to deliver email through Brevo HTTPS API right now. Please try again shortly.",
+                    code="email_delivery_failed",
+                    status_code=502,
+                ) from exc
+
+            if resp.status_code in {200, 201, 202}:
+                try:
+                    body = resp.json() if resp.content else {}
+                except ValueError:
+                    body = {}
+                message_id = str(body.get("messageId") or "").strip() if isinstance(body, dict) else ""
+                if not message_id and resp.content:
+                    logger.warning("Brevo HTTPS API returned success without messageId")
+                return message_id
+
+            if resp.status_code in {401, 403}:
+                logger.warning("Brevo HTTPS API authentication failed (status=%s)", resp.status_code)
+                raise DocuPolishError(
+                    "Brevo API authentication failed. Verify BREVO_API_KEY and authorized sender.",
+                    code="brevo_auth_failed",
+                    status_code=502,
+                )
+
+            if resp.status_code == 429 or resp.status_code >= 500:
+                if attempt < len(retry_delays):
+                    time.sleep(retry_delays[attempt])
+                    continue
+                if resp.status_code == 429:
+                    raise DocuPolishError(
+                        "Daily or per-minute email sending limit reached. Please try again later.",
+                        code="email_rate_limited",
+                        status_code=429,
+                    )
+                logger.warning("Brevo HTTPS API server failure after retries (status=%s)", resp.status_code)
+                raise DocuPolishError(
+                    "Brevo HTTPS API is temporarily unavailable. Please try again shortly.",
+                    code="email_delivery_failed",
+                    status_code=502,
+                )
+
+            logger.warning("Brevo HTTPS API rejected request (status=%s)", resp.status_code)
+            raise DocuPolishError(
+                "Email could not be accepted by Brevo API. Verify sender address configuration.",
+                code="email_delivery_failed",
+                status_code=502,
+            )
+
+    raise DocuPolishError(
+        "Unable to deliver email through Brevo HTTPS API.",
+        code="email_delivery_failed",
+        status_code=502,
+    ) from last_exc
+
+
+def send_transactional_email(
+    *,
+    recipient_email: str,
+    subject: str,
+    plain_text: str,
+    html_body: str,
+    recipient_name: str = "",
+    transport: str | None = None,
+    idempotency_key: str = "",
+) -> str:
+    """Deliver email via Brevo HTTPS API or STARTTLS SMTP (or locmem during unit tests)."""
     backend_path = str(getattr(settings, "EMAIL_BACKEND", "") or "")
     use_locmem = backend_path.endswith("locmem.EmailBackend") and getattr(settings, "TESTING", False)
+    active_transport = "locmem" if use_locmem else resolve_email_transport(transport)
+
+    if active_transport == "brevo_api":
+        return _send_via_brevo_api(
+            recipient_email=recipient_email,
+            recipient_name=recipient_name,
+            subject=subject,
+            plain_text=plain_text,
+            html_body=html_body,
+            idempotency_key=idempotency_key,
+        )
 
     host = str(getattr(settings, "BREVO_SMTP_HOST", "") or "").strip()
     port = int(getattr(settings, "BREVO_SMTP_PORT", 587) or 587)
@@ -169,18 +304,12 @@ def send_otp_email(
     if not use_locmem and (not host or not smtp_login or not smtp_key or not raw_from):
         raise DocuPolishError(
             "Email delivery via Brevo SMTP is not configured. Please set "
-            "BREVO_SMTP_LOGIN, BREVO_SMTP_KEY, and DEFAULT_FROM_EMAIL in backend/.env.",
+            "BREVO_SMTP_LOGIN, BREVO_SMTP_KEY, and DEFAULT_FROM_EMAIL (or BREVO_API_KEY).",
             code="smtp_not_configured",
             status_code=503,
         )
 
     from_header = formataddr((from_name, raw_from or "no-reply@docupolish.local"))
-    subject, plain_text, html_body = _build_otp_email_bodies(
-        full_name=full_name,
-        otp_code=otp_code,
-        purpose=purpose,
-    )
-
     msg = EmailMultiAlternatives(
         subject=subject,
         body=plain_text,
@@ -193,7 +322,7 @@ def send_otp_email(
         conn = get_connection(backend="django.core.mail.backends.locmem.EmailBackend", fail_silently=False)
         msg.connection = conn
         msg.send()
-        return
+        return "locmem"
 
     try:
         conn = get_connection(
@@ -215,12 +344,13 @@ def send_otp_email(
                 code="smtp_delivery_failed",
                 status_code=502,
             )
+        return "smtp"
     except DocuPolishError:
         raise
     except smtplib.SMTPAuthenticationError as exc:
         logger.warning("Brevo SMTP authentication failed (%s).", type(exc).__name__)
         raise DocuPolishError(
-            "Brevo SMTP authentication failed. Check BREVO_SMTP_LOGIN and BREVO_SMTP_KEY in backend/.env.",
+            "Brevo SMTP authentication failed. Check BREVO_SMTP_LOGIN and BREVO_SMTP_KEY.",
             code="smtp_auth_failed",
             status_code=502,
         ) from exc
@@ -231,6 +361,30 @@ def send_otp_email(
             code="smtp_delivery_failed",
             status_code=502,
         ) from exc
+
+
+def send_otp_email(
+    *,
+    recipient_email: str,
+    full_name: str,
+    otp_code: str,
+    purpose: str,
+    idempotency_key: str = "",
+) -> None:
+    """Deliver an HTML + plain-text OTP email using configured Brevo HTTPS API or SMTP."""
+    subject, plain_text, html_body = _build_otp_email_bodies(
+        full_name=full_name,
+        otp_code=otp_code,
+        purpose=purpose,
+    )
+    send_transactional_email(
+        recipient_email=recipient_email,
+        recipient_name=full_name,
+        subject=subject,
+        plain_text=plain_text,
+        html_body=html_body,
+        idempotency_key=idempotency_key,
+    )
 
 
 def enforce_send_rate_limits(
@@ -322,6 +476,7 @@ def issue_and_send_otp(
             full_name=full_name,
             otp_code=raw_otp,
             purpose=purpose,
+            idempotency_key=f"otp:{record.id}",
         )
     except Exception:
         record.invalidated_at = timezone.now()

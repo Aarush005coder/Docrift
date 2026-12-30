@@ -373,9 +373,14 @@ def reconcile_stuck_review_jobs(
     review: AIReview | None = None,
     queued_timeout_seconds: int = _STUCK_QUEUED_SECONDS,
     running_timeout_seconds: int = _STUCK_RUNNING_SECONDS,
+    boot_time: Any = None,
 ) -> int:
-    """Transition timed-out queued or stale running AI reviews to terminal FAILED state."""
+    """Transition timed-out or pre-boot orphaned AI reviews to terminal FAILED state."""
+    from services.async_runner import PROCESS_STARTED_AT, resolve_execution_mode
+
     now = timezone.now()
+    mode = resolve_execution_mode()
+    ref_boot = boot_time if boot_time is not None else PROCESS_STARTED_AT
     qs = AIReview.objects.filter(
         status__in=[AIReview.Status.QUEUED, AIReview.Status.RUNNING, AIReview.Status.VALIDATING]
     )
@@ -394,7 +399,8 @@ def reconcile_stuck_review_jobs(
             rev.status in {AIReview.Status.RUNNING, AIReview.Status.VALIDATING}
             and elapsed_running >= running_timeout_seconds
         )
-        if is_stuck_queued or is_stuck_running:
+        is_preboot_orphan = mode == "in_process" and rev.created_at < ref_boot
+        if is_stuck_queued or is_stuck_running or is_preboot_orphan:
             logger.warning(
                 "AIReview stuck timeout reached (review_id=%s document_id=%s status=%s)",
                 rev.id,
@@ -1305,19 +1311,26 @@ def _fallback_run_if_unconsumed(review_id: str) -> None:
 
 
 def dispatch_ai_review_job(review: AIReview) -> str:
-    """Enqueue AI review via Huey, with safe daemon-thread fallback if no external Huey consumer is running."""
-    res = run_ai_review_task(str(review.id))
-    huey_id = str(res.id) if hasattr(res, "id") else ""
-    if huey_id:
-        review.huey_task_id = huey_id
+    """Enqueue AI review via Huey (paid/local) or bounded single-worker in-process executor (free mode)."""
+    from services.async_runner import dispatch_background_job, resolve_execution_mode
+
+    mode = resolve_execution_mode()
+    token = dispatch_background_job(
+        "ai_review",
+        str(review.id),
+        huey_task=run_ai_review_task,
+        executor_fn=execute_ai_review_job,
+    )
+    if token:
+        review.huey_task_id = token
         review.save(update_fields=["huey_task_id"])
 
     review.refresh_from_db()
-    if review.status == AIReview.Status.QUEUED and not getattr(settings.HUEY, "immediate", False):
+    if mode == "huey" and review.status == AIReview.Status.QUEUED and not getattr(settings.HUEY, "immediate", False):
         timer = threading.Timer(0.5, _fallback_run_if_unconsumed, args=[str(review.id)])
         timer.daemon = True
         timer.start()
-    return huey_id
+    return token
 
 
 @task(retries=2, retry_delay=10)

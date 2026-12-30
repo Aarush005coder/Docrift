@@ -22,6 +22,7 @@ from apps.documents.models import ActivityLog, Document
 from apps.exports.models import ExportJob
 from config.exceptions import DocuPolishError
 from config.permissions import IsObjectOwner
+from services.async_runner import dispatch_background_job, reconcile_stale_jobs
 from services.document_generation.docx_exporter import (
     build_pre_export_checklist,
     export_document_to_docx_bytes,
@@ -200,6 +201,8 @@ class DocumentExportCreateListView(APIView):
         if not latest:
             raise DocuPolishError("Document has no content to export.", code="no_content")
 
+        reconcile_stale_jobs(document=doc)
+
         # Idempotent deduplication: reuse active queued/running job for same version & format
         active_job = doc.export_jobs.filter(
             version_number=latest.version_number,
@@ -218,7 +221,12 @@ class DocumentExportCreateListView(APIView):
             checklist_warnings_json=warnings,
             status=ExportJob.Status.QUEUED,
         )
-        run_export_job_task(str(job.id))
+        dispatch_background_job(
+            "export",
+            str(job.id),
+            huey_task=run_export_job_task,
+            executor_fn=execute_export_job,
+        )
         job.refresh_from_db()
         return Response(ExportJobSerializer(job).data, status=status.HTTP_202_ACCEPTED)
 
@@ -229,6 +237,8 @@ class ExportStatusView(APIView):
     def get(self, request: Request, export_id: str) -> Response:
         job = get_object_or_404(ExportJob, pk=export_id)
         self.check_object_permissions(request, job)
+        reconcile_stale_jobs(export_job=job)
+        job.refresh_from_db()
         return Response(ExportJobSerializer(job).data)
 
 

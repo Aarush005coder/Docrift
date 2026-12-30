@@ -1,4 +1,4 @@
-"""Diagnostic management command verifying Docrift production readiness without exposing secrets."""
+"""Diagnostic management command verifying Docrift readiness cleanly without exposing secrets."""
 
 from __future__ import annotations
 
@@ -8,9 +8,11 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
+from apps.accounts.otp_service import resolve_email_transport
 from config.exceptions import DocuPolishError
 from config.urls import _check_queue_health, is_libreoffice_available, is_mermaid_cli_available
 from providers.openrouter import APPROVED_FREE_MODELS
+from services.async_runner import resolve_execution_mode
 from services.extraction.pdf_extractor import get_tesseract_diagnostics
 from services.storage import (
     _resolve_supabase_config,
@@ -25,13 +27,19 @@ from services.storage import (
 
 
 class Command(BaseCommand):
-    help = "Verify production readiness: settings, PostgreSQL, Redis/Huey, Supabase S3 storage, Tesseract, LibreOffice, Brevo & OpenRouter."
+    help = "Verify deployment readiness (free $0 or paid multi-container profile) without exposing secrets."
 
     def add_arguments(self, parser) -> None:  # type: ignore[no-untyped-def]
         parser.add_argument(
             "--strict",
             action="store_true",
-            help="Fail with non-zero exit code if production blockers (PostgreSQL, Redis, Supabase S3, DEBUG=True) remain.",
+            help="Fail with non-zero exit code if blockers for the selected deployment profile remain.",
+        )
+        parser.add_argument(
+            "--profile",
+            choices=["auto", "free", "paid"],
+            default="auto",
+            help="Deployment profile to validate ('auto', 'free' for $0/month Render Free, or 'paid').",
         )
         parser.add_argument(
             "--test-storage-roundtrip",
@@ -42,11 +50,24 @@ class Command(BaseCommand):
     def handle(self, *args, **options) -> None:  # type: ignore[no-untyped-def]
         strict = bool(options.get("strict"))
         test_roundtrip = bool(options.get("test_storage_roundtrip"))
+        requested_profile = str(options.get("profile") or "auto").strip().lower()
 
         local_dev_warnings: list[str] = []
         missing_prod_config: list[str] = []
         runtime_failures: list[str] = []
         optional_notices: list[str] = []
+
+        try:
+            async_mode = resolve_execution_mode()
+        except DocuPolishError as exc:
+            async_mode = str(getattr(settings, "ASYNC_EXECUTION_MODE", "invalid"))
+            runtime_failures.append(exc.user_message)
+
+        profile = (
+            ("free" if async_mode == "in_process" and not str(getattr(settings, "REDIS_URL", "") or "").strip() else "paid")
+            if requested_profile == "auto"
+            else requested_profile
+        )
 
         secret_ok = (
             getattr(settings, "SECRET_KEY", "") != "dev-insecure-only-override-in-env"
@@ -58,7 +79,9 @@ class Command(BaseCommand):
         if not secret_ok:
             missing_prod_config.append("DJANGO_SECRET_KEY is placeholder or < 32 chars")
 
-        db_engine = str(settings.DATABASES["default"].get("ENGINE") or "")
+        db_cfg = settings.DATABASES["default"]
+        db_engine = str(db_cfg.get("ENGINE") or "")
+        db_host = str(db_cfg.get("HOST") or "").strip().lower()
         is_pg = "postgresql" in db_engine
         db_ok = True
         try:
@@ -69,12 +92,25 @@ class Command(BaseCommand):
             runtime_failures.append(f"Database unreachable ({type(exc).__name__})")
         if not is_pg:
             missing_prod_config.append(f"Database engine is '{db_engine}' (PostgreSQL required in production)")
+        elif db_host.startswith("db.") and db_host.endswith(".supabase.co"):
+            optional_notices.append(
+                "Supabase direct DB host (db.*.supabase.co) is IPv6-only on Free tier; "
+                "use Supavisor Session Pooler (*.pooler.supabase.com:5432) from Render IPv4."
+            )
 
         queue_backend, queue_ok = _check_queue_health()
-        if queue_backend != "redis":
-            missing_prod_config.append("REDIS_URL not configured (using SqliteHuey locally)")
-        elif not queue_ok:
-            runtime_failures.append("Redis / Render Key Value ping failed")
+        if profile == "paid":
+            if queue_backend != "redis":
+                missing_prod_config.append("REDIS_URL not configured (paid multi-container profile requires RedisHuey)")
+            elif not queue_ok:
+                runtime_failures.append("Redis / Key Value ping failed")
+        else:
+            if async_mode != "in_process":
+                optional_notices.append(
+                    f"Free profile normally sets ASYNC_EXECUTION_MODE=in_process (currently '{async_mode}')"
+                )
+            elif not queue_ok:
+                runtime_failures.append("Queue health check failed")
 
         supa_endpoint, supa_region, supa_access, supa_secret, supa_bucket = _resolve_supabase_config()
         storage_backend = "invalid"
@@ -107,11 +143,32 @@ class Command(BaseCommand):
         if not (tess["tesseract_available"] and tess["eng_available"] and tess["hin_available"]):
             runtime_failures.append("Tesseract OCR with eng and hin models is incomplete")
 
-        brevo_ok = bool(getattr(settings, "BREVO_SMTP_LOGIN", "")) and bool(
-            getattr(settings, "BREVO_SMTP_KEY", "")
+        try:
+            email_transport = resolve_email_transport()
+        except DocuPolishError as exc:
+            email_transport = "invalid"
+            runtime_failures.append(exc.user_message)
+
+        brevo_api_ok = bool(getattr(settings, "BREVO_API_KEY", "")) and bool(getattr(settings, "RAW_FROM_EMAIL", ""))
+        brevo_smtp_ok = (
+            bool(getattr(settings, "BREVO_SMTP_LOGIN", ""))
+            and bool(getattr(settings, "BREVO_SMTP_KEY", ""))
+            and bool(getattr(settings, "RAW_FROM_EMAIL", ""))
         )
-        if not brevo_ok:
-            missing_prod_config.append("Brevo SMTP credentials not configured")
+        if email_transport == "brevo_api":
+            email_ok = brevo_api_ok
+            if not email_ok:
+                missing_prod_config.append("Brevo HTTPS API credentials incomplete (set BREVO_API_KEY & DEFAULT_FROM_EMAIL)")
+        elif email_transport == "smtp":
+            email_ok = brevo_smtp_ok
+            if not email_ok:
+                missing_prod_config.append("Brevo SMTP credentials not configured")
+            elif profile == "free":
+                optional_notices.append(
+                    "SMTP ports 25/465/587 are blocked on Render Free web services; set EMAIL_TRANSPORT=brevo_api & BREVO_API_KEY."
+                )
+        else:
+            email_ok = False
 
         or_model = str(getattr(settings, "OPENROUTER_MODEL", "") or "").strip()
         or_allowlisted = (not getattr(settings, "OPENROUTER_ENABLED", False)) or (or_model in APPROVED_FREE_MODELS)
@@ -119,10 +176,12 @@ class Command(BaseCommand):
             runtime_failures.append("Configured OpenRouter model is not on free-only allowlist")
 
         self.stdout.write("=== Docrift Production Readiness Diagnostics ===")
+        self.stdout.write(f"Deployment Profile      : {profile}")
         self.stdout.write(f"DEBUG disabled          : {debug_off}")
         self.stdout.write(f"Strong SECRET_KEY       : {secret_ok}")
         self.stdout.write(f"Database                : {db_engine} (ok={db_ok})")
-        self.stdout.write(f"Huey Queue              : {queue_backend} (ok={queue_ok})")
+        self.stdout.write(f"Async Execution Mode    : {async_mode}")
+        self.stdout.write(f"Queue Backend           : {queue_backend} (ok={queue_ok})")
         self.stdout.write(f"Storage Backend         : {storage_mode} / active={storage_backend} (ok={storage_ok})")
         self.stdout.write(f"Supabase S3 Endpoint    : {'configured' if bool(supa_endpoint) else 'missing'}")
         self.stdout.write(f"Supabase S3 Region      : {supa_region or 'missing'}")
@@ -134,7 +193,7 @@ class Command(BaseCommand):
         self.stdout.write(
             f"Tesseract OCR           : {tess['tesseract_available']} (eng={tess['eng_available']}, hin={tess['hin_available']}, osd={tess['osd_available']})"
         )
-        self.stdout.write(f"Brevo SMTP configured   : {brevo_ok}")
+        self.stdout.write(f"Email Transport         : {email_transport} (configured={email_ok})")
         self.stdout.write(
             f"OpenRouter Free-Only    : enabled={bool(settings.OPENROUTER_ENABLED)}, allowlisted={or_allowlisted}"
         )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import io
 import logging
 import os
@@ -16,6 +17,7 @@ from django.conf import settings
 from pypdf import PdfReader
 
 from config.exceptions import DocuPolishError
+from services.async_runner import heavy_resource_guard
 from schemas.document import (
     DocumentBlockSchema,
     DocumentContentSchema,
@@ -761,17 +763,24 @@ def extract_pdf_bytes(
                         import pytesseract
 
                         pytesseract.pytesseract.tesseract_cmd = tesseract_cmd
-                        # Render ONLY this scanned/insufficient-text page at 200 DPI
-                        pil_img = page.to_image(resolution=200).original
-                        ocr_text, chosen_lang = _run_tesseract_ocr_on_image(
-                            pil_img,
-                            preferred_mode=norm_pref,
-                            primary_lang=doc_primary_lang,
-                            available_langs=available_langs,
-                            tessdata_dir=tessdata_dir,
-                            allow_auto_script_retry=allow_auto_script_retry,
-                            timeout_sec=ocr_timeout,
-                        )
+                        # Render ONLY this scanned/insufficient-text page at 200 DPI under shared memory lock
+                        with heavy_resource_guard("pdf_ocr"):
+                            page_img_obj = page.to_image(resolution=200)
+                            pil_img = page_img_obj.original
+                            try:
+                                ocr_text, chosen_lang = _run_tesseract_ocr_on_image(
+                                    pil_img,
+                                    preferred_mode=norm_pref,
+                                    primary_lang=doc_primary_lang,
+                                    available_langs=available_langs,
+                                    tessdata_dir=tessdata_dir,
+                                    allow_auto_script_retry=allow_auto_script_retry,
+                                    timeout_sec=ocr_timeout,
+                                )
+                            finally:
+                                pil_img = None
+                                page_img_obj = None
+                                gc.collect()
                         if ocr_text:
                             tiny_selectable = (page_text or "").strip()
                             if (
@@ -808,6 +817,8 @@ def extract_pdf_bytes(
                                     technical="ocr_returned_empty_text",
                                 )
                             )
+                    except DocuPolishError:
+                        raise
                     except RuntimeError as exc:
                         is_timeout = "timeout" in str(exc).lower()
                         code = "ocr_timeout" if is_timeout else "ocr_failed"

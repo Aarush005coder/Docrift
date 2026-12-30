@@ -15,9 +15,10 @@ from apps.accounts.models import User
 from apps.ai.models import AIReview
 from apps.documents.models import Document
 from apps.processing.models import ProcessingJob
-from apps.processing.tasks import run_document_analysis_task
+from apps.processing.tasks import execute_processing_job, run_document_analysis_task
 from config.exceptions import DocuPolishError
 from config.permissions import IsObjectOwner
+from services.async_runner import dispatch_background_job, reconcile_stale_jobs
 
 
 class ProcessingJobSerializer(serializers.ModelSerializer[ProcessingJob]):
@@ -64,6 +65,8 @@ class DocumentAnalyzeView(APIView):
                 status_code=status.HTTP_409_CONFLICT,
             )
 
+        reconcile_stale_jobs(document=doc)
+
         # Idempotent reuse if already queued/running
         active = doc.processing_jobs.filter(
             status__in=[ProcessingJob.Status.QUEUED, ProcessingJob.Status.RUNNING]
@@ -91,9 +94,14 @@ class DocumentAnalyzeView(APIView):
             idempotency_key=uuid.uuid4().hex,
             status=ProcessingJob.Status.QUEUED,
         )
-        res = run_document_analysis_task(str(job.id))
-        if hasattr(res, "id"):
-            job.huey_task_id = str(res.id)
+        task_token = dispatch_background_job(
+            "processing",
+            str(job.id),
+            huey_task=run_document_analysis_task,
+            executor_fn=execute_processing_job,
+        )
+        if task_token:
+            job.huey_task_id = task_token
             job.save(update_fields=["huey_task_id"])
 
         job.refresh_from_db()
@@ -107,6 +115,9 @@ class DocumentCancelProcessingView(APIView):
         doc = get_object_or_404(Document, pk=doc_id, deleted_at__isnull=True)
         self.check_object_permissions(request, doc)
         job = doc.processing_jobs.order_by("-created_at").first()
+        if job:
+            reconcile_stale_jobs(document=doc, processing_job=job)
+            job.refresh_from_db()
         if not job:
             raise DocuPolishError(
                 "No processing job exists for this document.",
@@ -127,6 +138,9 @@ class DocumentProcessingStatusView(APIView):
         doc = get_object_or_404(Document, pk=doc_id, deleted_at__isnull=True)
         self.check_object_permissions(request, doc)
         job = doc.processing_jobs.order_by("-created_at").first()
+        if job:
+            reconcile_stale_jobs(document=doc, processing_job=job)
+            job.refresh_from_db()
         if not job:
             return Response(
                 {

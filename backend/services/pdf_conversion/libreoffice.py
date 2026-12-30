@@ -13,6 +13,7 @@ from django.conf import settings
 from pypdf import PdfReader
 
 from config.exceptions import DocuPolishError
+from services.async_runner import heavy_resource_guard
 
 PT_TO_MM = 25.4 / 72.0
 
@@ -138,45 +139,46 @@ def convert_docx_bytes_to_pdf(docx_bytes: bytes, base_name: str = "document") ->
 
     temp_root = Path(settings.STORAGE_ROOT) / "temp"
     temp_root.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=str(temp_root)) as workdir:
-        work_path = Path(workdir)
-        lo_profile = work_path / "lo_profile"
-        lo_profile.mkdir(parents=True, exist_ok=True)
-        in_docx = work_path / f"{base_name}.docx"
-        out_pdf = work_path / f"{base_name}.pdf"
-        in_docx.write_bytes(docx_bytes)
+    with heavy_resource_guard("libreoffice_pdf"):
+        with tempfile.TemporaryDirectory(dir=str(temp_root)) as workdir:
+            work_path = Path(workdir)
+            lo_profile = work_path / "lo_profile"
+            lo_profile.mkdir(parents=True, exist_ok=True)
+            in_docx = work_path / f"{base_name}.docx"
+            out_pdf = work_path / f"{base_name}.pdf"
+            in_docx.write_bytes(docx_bytes)
 
-        proc = subprocess.run(
-            [
-                soffice,
-                "--headless",
-                "--invisible",
-                "--nodefault",
-                "--nolockcheck",
-                "--norestore",
-                f"-env:UserInstallation={lo_profile.as_uri()}",
-                "--convert-to",
-                "pdf",
-                "--outdir",
-                str(work_path),
-                str(in_docx),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=90,
-            check=False,
-        )
-        if proc.returncode != 0 or not out_pdf.exists():
-            raise DocuPolishError(
-                "LibreOffice could not convert the document to PDF.",
-                code="pdf_conversion_failed",
-                status_code=500,
+            proc = subprocess.run(
+                [
+                    soffice,
+                    "--headless",
+                    "--invisible",
+                    "--nodefault",
+                    "--nolockcheck",
+                    "--norestore",
+                    f"-env:UserInstallation={lo_profile.as_uri()}",
+                    "--convert-to",
+                    "pdf",
+                    "--outdir",
+                    str(work_path),
+                    str(in_docx),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=90,
+                check=False,
             )
-        pdf_bytes = out_pdf.read_bytes()
-        if not pdf_bytes.startswith(b"%PDF-"):
-            raise DocuPolishError(
-                "Generated PDF failed validation.",
-                code="invalid_pdf_output",
-                status_code=500,
-            )
-        return pdf_bytes
+            if proc.returncode != 0 or not out_pdf.exists():
+                raise DocuPolishError(
+                    "LibreOffice could not convert the document to PDF.",
+                    code="pdf_conversion_failed",
+                    status_code=500,
+                )
+            pdf_bytes = out_pdf.read_bytes()
+            if not pdf_bytes.startswith(b"%PDF-"):
+                raise DocuPolishError(
+                    "Generated PDF failed validation.",
+                    code="invalid_pdf_output",
+                    status_code=500,
+                )
+            return pdf_bytes

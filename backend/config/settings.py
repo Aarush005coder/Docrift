@@ -35,8 +35,13 @@ env = environ.Env(
     BREVO_SMTP_PORT=(int, 587),
     BREVO_SMTP_LOGIN=(str, ""),
     BREVO_SMTP_KEY=(str, ""),
+    BREVO_API_KEY=(str, ""),
+    BREVO_API_BASE_URL=(str, "https://api.brevo.com/v3"),
+    EMAIL_TRANSPORT=(str, "auto"),
     DEFAULT_FROM_EMAIL=(str, ""),
     DEFAULT_FROM_NAME=(str, "Docrift"),
+    ASYNC_EXECUTION_MODE=(str, ""),
+    ASYNC_STALE_JOB_SECONDS=(int, 300),
 )
 
 for candidate_env in (BASE_DIR / ".env", REPO_ROOT / ".env"):
@@ -218,7 +223,10 @@ OLLAMA_ENABLED = env("OLLAMA_ENABLED")
 OLLAMA_BASE_URL = env("OLLAMA_BASE_URL")
 OLLAMA_MODEL = env("OLLAMA_MODEL")
 
-# Email & Brevo SMTP (STARTTLS on port 587; credentials live strictly in backend/.env or root .env)
+# Email Transport: 'auto' (prefers Brevo HTTPS API if BREVO_API_KEY is set, else SMTP), 'brevo_api', or 'smtp'
+EMAIL_TRANSPORT = env("EMAIL_TRANSPORT").strip().lower() or "auto"
+BREVO_API_KEY = env("BREVO_API_KEY").strip()
+BREVO_API_BASE_URL = env("BREVO_API_BASE_URL").strip().rstrip("/") or "https://api.brevo.com/v3"
 BREVO_SMTP_HOST = env("BREVO_SMTP_HOST")
 BREVO_SMTP_PORT = env("BREVO_SMTP_PORT")
 BREVO_SMTP_LOGIN = env("BREVO_SMTP_LOGIN")
@@ -324,9 +332,20 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,
 }
 
-# Huey Queue: shared RedisHuey (Render Key Value / Valkey) in production, SqliteHuey locally
+# Huey / Async Execution: 'huey' (RedisHuey + worker in paid mode, immediate SqliteHuey in tests) or 'in_process' ($0 free tier)
 REDIS_URL = env("REDIS_URL", default="").strip()
-if REDIS_URL and not TESTING:
+_configured_async_mode = env("ASYNC_EXECUTION_MODE").strip().lower()
+if _configured_async_mode:
+    ASYNC_EXECUTION_MODE = _configured_async_mode
+elif REDIS_URL and not TESTING:
+    ASYNC_EXECUTION_MODE = "huey"
+elif not DEBUG and not TESTING:
+    ASYNC_EXECUTION_MODE = "in_process"
+else:
+    ASYNC_EXECUTION_MODE = "huey"
+ASYNC_STALE_JOB_SECONDS = max(30, int(env("ASYNC_STALE_JOB_SECONDS")))
+
+if ASYNC_EXECUTION_MODE == "huey" and REDIS_URL and not TESTING:
     HUEY: Any = RedisHuey(
         "docupolish",
         url=REDIS_URL,

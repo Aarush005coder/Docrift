@@ -51,6 +51,11 @@ def is_mermaid_cli_available() -> bool:
 
 
 def _check_queue_health() -> tuple[str, bool]:
+    from services.async_runner import resolve_execution_mode
+
+    mode = resolve_execution_mode()
+    if mode == "in_process":
+        return "in_process", True
     redis_url = str(getattr(settings, "REDIS_URL", "") or "").strip()
     if not redis_url or getattr(settings, "TESTING", False):
         return "sqlite", True

@@ -583,3 +583,134 @@ def test_m4_terms_persistence_iso_timestamps_generic_login_and_password_similari
     )
     assert reset_replay.status_code == 400
 
+
+@pytest.mark.django_db
+def test_brevo_https_api_delivery_retries_auth_and_rate_limits(settings: Any, monkeypatch: Any) -> None:
+    import httpx
+
+    settings.EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+    settings.EMAIL_TRANSPORT = "brevo_api"
+    settings.BREVO_API_KEY = "xkeysib-fake-api-key"
+    settings.BREVO_API_BASE_URL = "https://api.brevo.com/v3"
+    settings.RAW_FROM_EMAIL = "noreply@docrift.test"
+    settings.DEFAULT_FROM_NAME = "Docrift"
+
+    monkeypatch.setattr("apps.accounts.otp_service.time.sleep", lambda _s: None)
+
+    recorded_posts: list[dict[str, Any]] = []
+    responses: list[Any] = [
+        httpx.Response(502, json={"message": "temporary upstream gateway error"}),
+        httpx.Response(201, json={"messageId": "<msg-brevo-1@docrift.test>"}),
+    ]
+
+    class _FakeHttpClient:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def __enter__(self) -> "_FakeHttpClient":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def post(self, url: str, *, json: dict[str, Any], headers: dict[str, str]) -> httpx.Response:
+            recorded_posts.append({"url": url, "json": json, "headers": dict(headers)})
+            nxt = responses.pop(0)
+            if isinstance(nxt, Exception):
+                raise nxt
+            return nxt
+
+        def get(self, url: str, *, headers: dict[str, str]) -> httpx.Response:
+            assert headers["api-key"] == "xkeysib-fake-api-key"
+            return httpx.Response(200, json={"email": "noreply@docrift.test"})
+
+    monkeypatch.setattr("apps.accounts.otp_service.httpx.Client", _FakeHttpClient)
+    monkeypatch.setattr("apps.accounts.management.commands.test_brevo_smtp.httpx.Client", _FakeHttpClient)
+
+    # 1. Transient 502 retries once cleanly using the exact same idempotency key
+    client = APIClient()
+    reg = client.post(
+        "/api/auth/register/",
+        {
+            "full_name": "Brevo API User",
+            "email": "brevoapi@example.com",
+            "password": "StrongPassword123!",
+            "confirm_password": "StrongPassword123!",
+            "accept_terms": True,
+        },
+        format="json",
+    )
+    assert reg.status_code == 201
+    assert len(recorded_posts) == 2
+    assert recorded_posts[0]["headers"]["X-Docrift-Idempotency-Key"] == recorded_posts[1]["headers"]["X-Docrift-Idempotency-Key"]
+    assert recorded_posts[1]["headers"]["api-key"] == "xkeysib-fake-api-key"
+    assert recorded_posts[1]["json"]["sender"]["email"] == "noreply@docrift.test"
+
+    # 2. Management command verifies HTTPS API + real send without exposing API key
+    responses.append(httpx.Response(201, json={"messageId": "<cmd-1@docrift.test>"}))
+    out = io.StringIO()
+    call_command("test_brevo_smtp", transport="brevo_api", to="check@example.com", stdout=out)
+    cmd_txt = out.getvalue()
+    assert "Brevo HTTPS API authentication succeeded" in cmd_txt
+    assert "Delivered real test email via Brevo API" in cmd_txt
+    assert "xkeysib-fake-api-key" not in cmd_txt
+
+    # 3. 401 fails loudly without retrying and never activates user
+    recorded_posts.clear()
+    responses.extend([httpx.Response(401, json={"message": "Key not found"})])
+    res_401 = client.post(
+        "/api/auth/register/",
+        {
+            "full_name": "Bad Brevo Key",
+            "email": "brevo401@example.com",
+            "password": "StrongPassword123!",
+            "confirm_password": "StrongPassword123!",
+            "accept_terms": True,
+        },
+        format="json",
+    )
+    assert res_401.status_code == 502
+    assert res_401.json()["code"] == "brevo_auth_failed"
+    assert len(recorded_posts) == 1
+    assert not User.objects.filter(email="brevo401@example.com").exists()
+
+    # 4. 429 rate limit surfaces cleanly after bounded retries
+    recorded_posts.clear()
+    responses.extend([httpx.Response(429), httpx.Response(429), httpx.Response(429)])
+    res_429 = client.post(
+        "/api/auth/register/",
+        {
+            "full_name": "Rate Limited",
+            "email": "brevo429@example.com",
+            "password": "StrongPassword123!",
+            "confirm_password": "StrongPassword123!",
+            "accept_terms": True,
+        },
+        format="json",
+    )
+    assert res_429.status_code == 429
+    assert res_429.json()["code"] == "email_rate_limited"
+    assert len(recorded_posts) == 3
+
+    # 5. Persistent network timeout fails cleanly without faking success
+    recorded_posts.clear()
+    responses.extend([
+        httpx.ReadTimeout("timeout 1"),
+        httpx.ReadTimeout("timeout 2"),
+        httpx.ReadTimeout("timeout 3"),
+    ])
+    res_timeout = client.post(
+        "/api/auth/register/",
+        {
+            "full_name": "Timeout User",
+            "email": "brevotimeout@example.com",
+            "password": "StrongPassword123!",
+            "confirm_password": "StrongPassword123!",
+            "accept_terms": True,
+        },
+        format="json",
+    )
+    assert res_timeout.status_code == 502
+    assert res_timeout.json()["code"] == "email_delivery_failed"
+    assert len(recorded_posts) == 3
+
