@@ -1,4 +1,4 @@
-"""Private storage service supporting local filesystem (dev) and Cloudflare R2 / S3 (production)."""
+"""Private storage service supporting local filesystem (dev) and Supabase Storage S3 (production)."""
 
 from __future__ import annotations
 
@@ -30,12 +30,23 @@ def sanitize_filename(name: str, fallback: str = "file") -> str:
     return cleaned[:180] or fallback
 
 
+def resolve_storage_backend() -> str:
+    """Validate and return normalized active storage backend ('local' or 'supabase_s3')."""
+    raw = str(getattr(settings, "STORAGE_BACKEND", "local") or "local").strip().lower()
+    if raw == "local":
+        return "local"
+    if raw in {"supabase_s3", "supabase", "s3"}:
+        return "supabase_s3"
+    raise DocuPolishError(
+        f"Unsupported STORAGE_BACKEND '{raw}'. Expected 'local' or 'supabase_s3'.",
+        code="invalid_storage_backend",
+        status_code=500,
+    )
+
+
 def is_object_storage_enabled() -> bool:
-    """Return True when Cloudflare R2 / S3-compatible object storage is active."""
-    if getattr(settings, "TESTING", False) and getattr(settings, "STORAGE_BACKEND", "local") == "local":
-        return False
-    backend = str(getattr(settings, "STORAGE_BACKEND", "local") or "local").strip().lower()
-    return backend in {"s3", "r2"}
+    """Return True when Supabase S3-compatible object storage is active."""
+    return resolve_storage_backend() == "supabase_s3"
 
 
 def _validate_storage_key(storage_key: str) -> str:
@@ -55,39 +66,128 @@ def _object_key(normalized_key: str) -> str:
     return f"{prefix}/{normalized_key}" if prefix else normalized_key
 
 
+def _resolve_supabase_config() -> tuple[str, str, str, str, str]:
+    endpoint = str(getattr(settings, "SUPABASE_S3_ENDPOINT", "") or "").strip().rstrip("/")
+    region = str(getattr(settings, "SUPABASE_S3_REGION", "") or "").strip()
+    access_key = str(getattr(settings, "SUPABASE_S3_ACCESS_KEY_ID", "") or "").strip()
+    secret_key = str(getattr(settings, "SUPABASE_S3_SECRET_ACCESS_KEY", "") or "").strip()
+    bucket = str(getattr(settings, "SUPABASE_STORAGE_BUCKET", "") or "").strip()
+    return endpoint, region, access_key, secret_key, bucket
+
+
 @lru_cache(maxsize=4)
 def _cached_s3_client(endpoint: str, region: str, access_key: str, secret_key: str) -> Any:
     import boto3
     from botocore.config import Config
 
-    cfg = Config(signature_version="s3v4", retries={"max_attempts": 3, "mode": "standard"})
-    kwargs: dict[str, Any] = {
-        "service_name": "s3",
-        "aws_access_key_id": access_key,
-        "aws_secret_access_key": secret_key,
-        "region_name": region or "auto",
-        "config": cfg,
-    }
-    if endpoint:
-        kwargs["endpoint_url"] = endpoint
-    return boto3.client(**kwargs)
+    # Supabase Storage S3 requires SigV4 and path-style addressing
+    cfg = Config(
+        signature_version="s3v4",
+        s3={"addressing_style": "path"},
+        retries={"max_attempts": 3, "mode": "standard"},
+        connect_timeout=10,
+        read_timeout=30,
+    )
+    return boto3.client(
+        service_name="s3",
+        endpoint_url=endpoint,
+        region_name=region,
+        aws_access_key_id=access_key,
+        aws_secret_access_key=secret_key,
+        config=cfg,
+    )
 
 
 def _get_s3_client_and_bucket() -> tuple[Any, str]:
-    bucket = str(getattr(settings, "STORAGE_BUCKET_NAME", "") or "").strip()
-    endpoint = str(getattr(settings, "STORAGE_ENDPOINT_URL", "") or "").strip()
-    access_key = str(getattr(settings, "STORAGE_ACCESS_KEY_ID", "") or "").strip()
-    secret_key = str(getattr(settings, "STORAGE_SECRET_ACCESS_KEY", "") or "").strip()
-    region = str(getattr(settings, "STORAGE_REGION", "auto") or "auto").strip()
-    if not bucket or not access_key or not secret_key:
+    endpoint, region, access_key, secret_key, bucket = _resolve_supabase_config()
+    missing = [
+        name
+        for name, val in (
+            ("SUPABASE_S3_ENDPOINT", endpoint),
+            ("SUPABASE_S3_REGION", region),
+            ("SUPABASE_S3_ACCESS_KEY_ID", access_key),
+            ("SUPABASE_S3_SECRET_ACCESS_KEY", secret_key),
+            ("SUPABASE_STORAGE_BUCKET", bucket),
+        )
+        if not val
+    ]
+    if missing:
         raise DocuPolishError(
-            "Object storage bucket credentials are incomplete.",
+            f"Supabase object storage configuration is incomplete ({', '.join(missing)}).",
+            code="storage_misconfigured",
+            status_code=500,
+        )
+    if not endpoint.startswith(("https://", "http://")):
+        raise DocuPolishError(
+            "SUPABASE_S3_ENDPOINT must be a valid HTTP(S) URL.",
+            code="storage_misconfigured",
+            status_code=500,
+        )
+    if not getattr(settings, "DEBUG", False) and not getattr(settings, "TESTING", False) and not endpoint.startswith("https://"):
+        raise DocuPolishError(
+            "SUPABASE_S3_ENDPOINT must use https:// in production.",
             code="storage_misconfigured",
             status_code=500,
         )
     with _client_lock:
         client = _cached_s3_client(endpoint, region, access_key, secret_key)
     return client, bucket
+
+
+def _classify_s3_error(exc: Exception, *, operation: str, fallback_code: str = "storage_unavailable") -> DocuPolishError:
+    """Map botocore/Supabase S3 errors cleanly without exposing secrets or bucket credentials."""
+    from botocore.exceptions import ClientError, ConnectTimeoutError, EndpointConnectionError, ReadTimeoutError
+
+    if isinstance(exc, (ConnectTimeoutError, ReadTimeoutError)):
+        return DocuPolishError(
+            "Document storage request timed out. Please try again shortly.",
+            code="storage_timeout",
+            status_code=504,
+        )
+    if isinstance(exc, EndpointConnectionError):
+        return DocuPolishError(
+            "Could not reach document storage service. Check storage endpoint configuration.",
+            code="storage_unavailable",
+            status_code=503,
+        )
+    if isinstance(exc, ClientError):
+        err = exc.response.get("Error") or {}
+        meta = exc.response.get("ResponseMetadata") or {}
+        code = str(err.get("Code") or "")
+        msg_lower = str(err.get("Message") or "").lower()
+        http_status = int(meta.get("HTTPStatusCode") or 500)
+
+        if http_status == 413 or code in {"EntityTooLarge", "MaxSizeExceeded"} or "exceeded the maximum allowed size" in msg_lower:
+            return DocuPolishError(
+                "This file exceeds the storage provider's upload size limit.",
+                code="storage_file_too_large",
+                status_code=413,
+            )
+        if http_status == 507 or "quota" in code.lower() or "quota" in msg_lower or "storage limit" in msg_lower:
+            return DocuPolishError(
+                "Supabase storage quota has been reached. Delete unneeded files or upgrade capacity manually.",
+                code="storage_quota_exceeded",
+                status_code=507,
+            )
+        if http_status in {401, 403} or code in {"InvalidAccessKeyId", "SignatureDoesNotMatch", "AccessDenied"}:
+            return DocuPolishError(
+                "Document storage authorization failed. Verify Supabase S3 credentials.",
+                code="storage_unauthorized",
+                status_code=502,
+            )
+        if code in {"NoSuchBucket"} or (http_status == 404 and "bucket" in msg_lower):
+            return DocuPolishError(
+                "Configured Supabase storage bucket was not found.",
+                code="storage_bucket_missing",
+                status_code=502,
+            )
+
+    logger.warning("Supabase S3 %s failed: %s", operation, type(exc).__name__)
+    return DocuPolishError(
+        "Document storage service encountered an error. Please try again.",
+        code=fallback_code,
+        status_code=500,
+    )
 
 
 def get_storage_path(storage_key: str) -> Path:
@@ -131,12 +231,8 @@ def write_bytes(subdir: str, extension: str, data: bytes) -> tuple[str, str]:
                 Metadata={"sha256": sha256},
             )
         except Exception as exc:
-            logger.exception("Failed writing object key %s to bucket", key)
-            raise DocuPolishError(
-                "Could not persist file to document storage. Please try again.",
-                code="storage_write_failed",
-                status_code=500,
-            ) from exc
+            logger.warning("Failed writing object key %s to Supabase storage (%s)", key, type(exc).__name__)
+            raise _classify_s3_error(exc, operation="put_object", fallback_code="storage_write_failed") from exc
         return key, sha256
 
     path.write_bytes(data)
@@ -144,7 +240,7 @@ def write_bytes(subdir: str, extension: str, data: bytes) -> tuple[str, str]:
 
 
 def read_bytes(storage_key: str) -> bytes:
-    """Read stored bytes reliably from either private object storage or local disk."""
+    """Read stored bytes reliably from either private Supabase S3 or local disk."""
     norm_key = _validate_storage_key(storage_key)
     if is_object_storage_enabled():
         client, bucket = _get_s3_client_and_bucket()
@@ -152,6 +248,14 @@ def read_bytes(storage_key: str) -> bytes:
             obj = client.get_object(Bucket=bucket, Key=_object_key(norm_key))
             return bytes(obj["Body"].read())
         except Exception as exc:
+            from botocore.exceptions import ClientError
+
+            if isinstance(exc, ClientError):
+                err_code = str((exc.response.get("Error") or {}).get("Code") or "")
+                http_status = int((exc.response.get("ResponseMetadata") or {}).get("HTTPStatusCode") or 0)
+                if err_code in {"NoSuchKey", "404", "NotFound"} or http_status == 404:
+                    raise FileNotFoundError(norm_key) from exc
+                raise _classify_s3_error(exc, operation="get_object") from exc
             logger.warning("Missing or unreadable object key %s: %s", norm_key, type(exc).__name__)
             raise FileNotFoundError(norm_key) from exc
 
@@ -162,7 +266,7 @@ def read_bytes(storage_key: str) -> bytes:
 
 
 def open_storage_file(storage_key: str) -> BinaryIO:
-    """Return a readable binary file/stream for local disk or private R2/S3 object."""
+    """Return a readable binary stream for local disk or private Supabase S3 object."""
     norm_key = _validate_storage_key(storage_key)
     if is_object_storage_enabled():
         return io.BytesIO(read_bytes(norm_key))
@@ -170,6 +274,50 @@ def open_storage_file(storage_key: str) -> BinaryIO:
     if not path.exists():
         raise FileNotFoundError(norm_key)
     return path.open("rb")
+
+
+def get_object_metadata(storage_key: str) -> dict[str, Any]:
+    """Return normalized metadata for a stored object without exposing secrets."""
+    norm_key = _validate_storage_key(storage_key)
+    if is_object_storage_enabled():
+        client, bucket = _get_s3_client_and_bucket()
+        try:
+            head = client.head_object(Bucket=bucket, Key=_object_key(norm_key))
+            user_meta = head.get("Metadata") or {}
+            return {
+                "storage_backend": "supabase_s3",
+                "bucket": bucket,
+                "key": norm_key,
+                "content_length": int(head.get("ContentLength") or 0),
+                "content_type": str(head.get("ContentType") or "application/octet-stream"),
+                "etag": str(head.get("ETag") or "").strip('"'),
+                "sha256": str(user_meta.get("sha256") or ""),
+                "last_modified": head.get("LastModified").isoformat() if head.get("LastModified") else None,
+            }
+        except Exception as exc:
+            from botocore.exceptions import ClientError
+
+            if isinstance(exc, ClientError):
+                http_status = int((exc.response.get("ResponseMetadata") or {}).get("HTTPStatusCode") or 0)
+                err_code = str((exc.response.get("Error") or {}).get("Code") or "")
+                if err_code in {"NoSuchKey", "404", "NotFound"} or http_status == 404:
+                    raise FileNotFoundError(norm_key) from exc
+                raise _classify_s3_error(exc, operation="head_object") from exc
+            raise FileNotFoundError(norm_key) from exc
+
+    path = get_storage_path(norm_key)
+    if not path.exists():
+        raise FileNotFoundError(norm_key)
+    return {
+        "storage_backend": "local",
+        "bucket": "local",
+        "key": norm_key,
+        "content_length": int(path.stat().st_size),
+        "content_type": mimetypes.guess_type(str(path))[0] or "application/octet-stream",
+        "etag": "",
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "last_modified": None,
+    }
 
 
 def storage_exists(storage_key: str) -> bool:
@@ -216,12 +364,12 @@ def generate_signed_download_url(
     content_type: str = "",
     expires_in: int | None = None,
 ) -> str | None:
-    """Generate a short-lived signed URL when private R2/S3 storage is active."""
+    """Generate a short-lived SigV4 presigned URL for private Supabase S3 objects."""
     if not storage_key or not is_object_storage_enabled():
         return None
     norm_key = _validate_storage_key(storage_key)
     client, bucket = _get_s3_client_and_bucket()
-    ttl = max(30, int(expires_in or getattr(settings, "STORAGE_SIGNED_URL_TTL", 120)))
+    ttl = max(30, min(3600, int(expires_in or getattr(settings, "STORAGE_SIGNED_URL_TTL", 120))))
     params: dict[str, Any] = {"Bucket": bucket, "Key": _object_key(norm_key)}
     if filename:
         safe_name = sanitize_filename(filename, fallback="download")
@@ -247,16 +395,42 @@ def delete_storage_key(storage_key: str) -> None:
         logger.debug("Ignored storage delete failure for key %s: %s", storage_key, type(exc).__name__)
 
 
+def list_objects(subdir: str = "") -> dict[str, dict[str, Any]]:
+    """List remote Supabase S3 objects keyed by normalized relative storage_key."""
+    client, bucket = _get_s3_client_and_bucket()
+    prefix_base = _object_key(subdir.strip("/")) if subdir else str(getattr(settings, "STORAGE_KEY_PREFIX", "docrift") or "").strip().strip("/")
+    list_prefix = f"{prefix_base}/" if prefix_base else ""
+    strip_prefix = f"{str(getattr(settings, 'STORAGE_KEY_PREFIX', 'docrift') or '').strip().strip('/')}/"
+    strip_prefix = "" if strip_prefix == "/" else strip_prefix
+
+    results: dict[str, dict[str, Any]] = {}
+    try:
+        paginator = client.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=bucket, Prefix=list_prefix):
+            for obj in page.get("Contents") or []:
+                full_key = str(obj.get("Key") or "")
+                rel_key = full_key[len(strip_prefix):] if (strip_prefix and full_key.startswith(strip_prefix)) else full_key
+                results[rel_key] = {
+                    "key": rel_key,
+                    "remote_key": full_key,
+                    "size": int(obj.get("Size") or 0),
+                    "etag": str(obj.get("ETag") or "").strip('"'),
+                }
+    except Exception as exc:
+        raise _classify_s3_error(exc, operation="list_objects_v2") from exc
+    return results
+
+
 def check_storage_health() -> tuple[bool, str]:
     """Verify configured storage backend availability without exposing secrets."""
     if is_object_storage_enabled():
         try:
             client, bucket = _get_s3_client_and_bucket()
             client.head_bucket(Bucket=bucket)
-            return True, "r2_s3"
+            return True, "supabase_s3"
         except Exception as exc:
-            logger.warning("Object storage health check failed: %s", type(exc).__name__)
-            return False, "r2_s3"
+            logger.warning("Supabase S3 health check failed: %s", type(exc).__name__)
+            return False, "supabase_s3"
 
     try:
         root = Path(settings.STORAGE_ROOT)

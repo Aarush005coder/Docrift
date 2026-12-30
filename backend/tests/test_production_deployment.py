@@ -1,18 +1,99 @@
-"""Unit & integration tests for production settings guardrails, R2 storage adapter, RedisHuey, CSRF, and health."""
+"""Unit, API workflow & optional live integration tests for Supabase S3 storage, health, and prod settings."""
 
 from __future__ import annotations
 
 import io
+import os
+import zipfile
 from unittest.mock import MagicMock, patch
 
+import docx
 import pytest
+from botocore.exceptions import ClientError, ReadTimeoutError
 from django.core.management import call_command
 from django.test import override_settings
+from PIL import Image
+from pypdf import PdfWriter
 
 from apps.accounts.models import User
+from apps.documents.models import Document
 from apps.documents.services import create_document_from_text_or_sample
 from apps.exports.models import ExportJob
+from apps.visuals.models import UploadedAsset
 from services import storage
+
+
+def _install_mock_supabase_store(monkeypatch):
+    """Install a thread/process-local in-memory S3 mock implementing put/get/head/delete/presign."""
+    fake_store: dict[str, tuple[bytes, str, dict[str, str]]] = {}
+    fake_client = MagicMock()
+
+    def _put_object(**kwargs):
+        fake_store[kwargs["Key"]] = (
+            bytes(kwargs["Body"]),
+            str(kwargs.get("ContentType") or "application/octet-stream"),
+            dict(kwargs.get("Metadata") or {}),
+        )
+        return {"ETag": '"mock-etag"'}
+
+    def _get_object(**kwargs):
+        key = kwargs["Key"]
+        if key not in fake_store:
+            raise ClientError(
+                {"Error": {"Code": "NoSuchKey", "Message": "Not found"}, "ResponseMetadata": {"HTTPStatusCode": 404}},
+                "GetObject",
+            )
+        body, ctype, meta = fake_store[key]
+        return {"Body": io.BytesIO(body), "ContentType": ctype, "Metadata": meta}
+
+    def _head_object(**kwargs):
+        key = kwargs["Key"]
+        if key not in fake_store:
+            raise ClientError(
+                {"Error": {"Code": "404", "Message": "Not found"}, "ResponseMetadata": {"HTTPStatusCode": 404}},
+                "HeadObject",
+            )
+        body, ctype, meta = fake_store[key]
+        return {
+            "ContentLength": len(body),
+            "ContentType": ctype,
+            "ETag": '"mock-etag"',
+            "Metadata": meta,
+        }
+
+    def _delete_object(**kwargs):
+        fake_store.pop(kwargs["Key"], None)
+
+    fake_client.put_object.side_effect = _put_object
+    fake_client.get_object.side_effect = _get_object
+    fake_client.head_object.side_effect = _head_object
+    fake_client.delete_object.side_effect = _delete_object
+    fake_client.head_bucket.return_value = {}
+    fake_client.generate_presigned_url.side_effect = (
+        lambda _op, Params, ExpiresIn: (
+            f"https://example.storage.supabase.co/storage/v1/s3/{Params['Bucket']}/{Params['Key']}?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires={ExpiresIn}"
+        )
+    )
+
+    def _get_paginator(_op_name: str):
+        paginator = MagicMock()
+
+        def _paginate(Bucket: str, Prefix: str = ""):
+            contents = [
+                {"Key": k, "Size": len(v[0]), "ETag": '"mock-etag"'}
+                for k, v in sorted(fake_store.items())
+                if not Prefix or k.startswith(Prefix)
+            ]
+            return [{"Contents": contents}]
+
+        paginator.paginate.side_effect = _paginate
+        return paginator
+
+    fake_client.get_paginator.side_effect = _get_paginator
+
+    monkeypatch.setattr(storage, "is_object_storage_enabled", lambda: True)
+    monkeypatch.setattr(storage, "_get_s3_client_and_bucket", lambda: (fake_client, "docrift-private"))
+    return fake_store, fake_client
 
 
 @pytest.mark.django_db
@@ -33,57 +114,185 @@ def test_csrf_endpoint_and_strict_health_probe(client):
     assert "tesseract_available" in h
 
 
-def test_r2_object_storage_adapter_roundtrip_and_signed_urls(monkeypatch):
-    fake_store: dict[str, bytes] = {}
-    fake_client = MagicMock()
+def test_supabase_s3_client_uses_sigv4_and_path_style(monkeypatch):
+    captured: dict[str, object] = {}
 
-    def _put_object(**kwargs):
-        fake_store[kwargs["Key"]] = bytes(kwargs["Body"])
-        return {"ETag": '"mock"'}
+    def _fake_boto3_client(**kwargs):
+        captured.update(kwargs)
+        return MagicMock()
 
-    def _get_object(**kwargs):
-        key = kwargs["Key"]
-        if key not in fake_store:
-            raise KeyError(key)
-        return {"Body": io.BytesIO(fake_store[key])}
+    import boto3
 
-    def _head_object(**kwargs):
-        key = kwargs["Key"]
-        if key not in fake_store:
-            raise KeyError(key)
-        return {"ContentLength": len(fake_store[key])}
+    monkeypatch.setattr(boto3, "client", _fake_boto3_client)
+    storage._cached_s3_client.cache_clear()
 
-    def _delete_object(**kwargs):
-        fake_store.pop(kwargs["Key"], None)
+    with override_settings(
+        STORAGE_BACKEND="supabase_s3",
+        SUPABASE_S3_ENDPOINT="https://projref.storage.supabase.co/storage/v1/s3",
+        SUPABASE_S3_REGION="ap-south-1",
+        SUPABASE_S3_ACCESS_KEY_ID="s3_key_id",
+        SUPABASE_S3_SECRET_ACCESS_KEY="s3_secret",
+        SUPABASE_STORAGE_BUCKET="docrift-private",
+    ):
+        _, bucket = storage._get_s3_client_and_bucket()
+        assert bucket == "docrift-private"
+        assert captured["endpoint_url"] == "https://projref.storage.supabase.co/storage/v1/s3"
+        assert captured["region_name"] == "ap-south-1"
+        cfg = captured["config"]
+        assert getattr(cfg, "signature_version") == "s3v4"
+        assert getattr(cfg, "s3") == {"addressing_style": "path"}
+    storage._cached_s3_client.cache_clear()
 
-    fake_client.put_object.side_effect = _put_object
-    fake_client.get_object.side_effect = _get_object
-    fake_client.head_object.side_effect = _head_object
-    fake_client.delete_object.side_effect = _delete_object
-    fake_client.head_bucket.return_value = {}
-    fake_client.generate_presigned_url.return_value = "https://r2.example.invalid/signed?X-Amz-Expires=120"
 
-    monkeypatch.setattr(storage, "is_object_storage_enabled", lambda: True)
-    monkeypatch.setattr(storage, "_get_s3_client_and_bucket", lambda: (fake_client, "docrift-private"))
+def test_supabase_storage_adapter_roundtrip_metadata_presigned_and_errors(monkeypatch):
+    fake_store, fake_client = _install_mock_supabase_store(monkeypatch)
 
-    with override_settings(STORAGE_KEY_PREFIX="docrift-prod", STORAGE_SIGNED_URL_TTL=120):
+    with override_settings(
+        STORAGE_BACKEND="supabase_s3",
+        STORAGE_KEY_PREFIX="docrift-prod",
+        STORAGE_SIGNED_URL_TTL=120,
+    ):
         key, sha = storage.write_bytes("originals", ".pdf", b"%PDF-1.7 test payload")
         assert key.startswith("originals/")
         assert len(sha) == 64
-        assert "docrift-prod/" + key in fake_store
+        assert ("docrift-prod/" + key) in fake_store
 
         assert storage.storage_exists(key) is True
         assert storage.storage_size(key) == len(b"%PDF-1.7 test payload")
         assert storage.read_bytes(key) == b"%PDF-1.7 test payload"
 
+        meta = storage.get_object_metadata(key)
+        assert meta["storage_backend"] == "supabase_s3"
+        assert meta["bucket"] == "docrift-private"
+        assert meta["content_length"] == len(b"%PDF-1.7 test payload")
+        assert meta["sha256"] == sha
+
         signed = storage.generate_signed_download_url(key, filename="report.pdf", content_type="application/pdf")
-        assert signed and signed.startswith("https://r2.example.invalid/signed")
+        assert signed and "X-Amz-Algorithm=AWS4-HMAC-SHA256" in signed and "X-Amz-Expires=120" in signed
 
         ok, backend = storage.check_storage_health()
-        assert ok is True and backend == "r2_s3"
+        assert ok is True and backend == "supabase_s3"
 
+        # Delete removes object cleanly
         storage.delete_storage_key(key)
         assert storage.storage_exists(key) is False
+        with pytest.raises(FileNotFoundError):
+            storage.read_bytes(key)
+
+        # Error classification for quota / size / auth / timeout
+        from config.exceptions import DocuPolishError
+
+        fake_client.put_object.side_effect = ClientError(
+            {"Error": {"Code": "EntityTooLarge", "Message": "exceeded the maximum allowed size"}, "ResponseMetadata": {"HTTPStatusCode": 413}},
+            "PutObject",
+        )
+        with pytest.raises(DocuPolishError) as exc_413:
+            storage.write_bytes("originals", ".pdf", b"big")
+        assert exc_413.value.error_code == "storage_file_too_large"
+
+        fake_client.put_object.side_effect = ClientError(
+            {"Error": {"Code": "QuotaExceeded", "Message": "quota exceeded"}, "ResponseMetadata": {"HTTPStatusCode": 507}},
+            "PutObject",
+        )
+        with pytest.raises(DocuPolishError) as exc_quota:
+            storage.write_bytes("originals", ".pdf", b"quota")
+        assert exc_quota.value.error_code == "storage_quota_exceeded"
+
+        fake_client.put_object.side_effect = ReadTimeoutError(endpoint_url="https://example.storage.supabase.co")
+        with pytest.raises(DocuPolishError) as exc_to:
+            storage.write_bytes("originals", ".pdf", b"slow")
+        assert exc_to.value.error_code == "storage_timeout"
+
+
+@pytest.mark.django_db
+def test_end_to_end_supabase_workflows_uploads_exports_isolation_and_delete(client, monkeypatch):
+    fake_store, _ = _install_mock_supabase_store(monkeypatch)
+    owner = User.objects.create_user(email="supaowner@example.com", password="Password123!")
+    attacker = User.objects.create_user(email="supaother@example.com", password="Password123!")
+    client.force_login(owner)
+
+    with override_settings(STORAGE_BACKEND="supabase_s3", STORAGE_KEY_PREFIX="docrift-e2e"):
+        # 1. DOCX upload persists original object in Supabase S3
+        doc_obj = docx.Document()
+        doc_obj.add_heading("Supabase Cloud Architecture", level=1)
+        doc_obj.add_paragraph("Original DOCX persisted privately in Supabase storage.")
+        dbuf = io.BytesIO()
+        doc_obj.save(dbuf)
+        dbuf.seek(0)
+        dbuf.name = "cloud_arch.docx"
+        r_docx = client.post("/api/documents/upload/", {"file": dbuf})
+        assert r_docx.status_code == 201, r_docx.json()
+        doc_id = r_docx.json()["document"]["id"]
+        doc_rec = Document.objects.get(pk=doc_id)
+        assert ("docrift-e2e/" + doc_rec.original_storage_key) in fake_store
+
+        # 2. PDF upload persists original PDF in Supabase S3
+        pdf_writer = PdfWriter()
+        from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+        page = pdf_writer.add_blank_page(width=595.28, height=841.89)
+        font = DictionaryObject(
+            {NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type1"), NameObject("/BaseFont"): NameObject("/Helvetica")}
+        )
+        page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})})
+        stream = DecodedStreamObject()
+        stream.set_data(b"BT /F1 14 Tf 60 760 Td (Supabase PDF Storage Verified) Tj ET")
+        page[NameObject("/Contents")] = pdf_writer._add_object(stream)
+        pbuf = io.BytesIO()
+        pdf_writer.write(pbuf)
+        pbuf.seek(0)
+        pbuf.name = "supa_sample.pdf"
+        r_pdf = client.post("/api/documents/upload/", {"file": pbuf})
+        assert r_pdf.status_code == 201, r_pdf.json()
+        pdf_id = r_pdf.json()["document"]["id"]
+        pdf_rec = Document.objects.get(pk=pdf_id)
+        assert ("docrift-e2e/" + pdf_rec.original_storage_key) in fake_store
+
+        # 3. Image upload & download + ownership isolation
+        img = Image.new("RGB", (120, 90), "navy")
+        ibuf = io.BytesIO()
+        img.save(ibuf, format="PNG")
+        ibuf.seek(0)
+        ibuf.name = "diagram.png"
+        r_img = client.post(f"/api/documents/{doc_id}/assets/", {"files": ibuf})
+        assert r_img.status_code == 201, r_img.json()
+        asset_id = r_img.json()["assets"][0]["id"]
+        asset_rec = UploadedAsset.objects.get(pk=asset_id)
+        assert ("docrift-e2e/" + asset_rec.storage_key) in fake_store
+
+        dl_asset = client.get(f"/api/assets/{asset_id}/file/")
+        assert dl_asset.status_code == 200
+        assert b"".join(dl_asset.streaming_content).startswith(b"\x89PNG")
+
+        # 4. DOCX & PDF export stored in Supabase S3 + presigned redirect + direct download
+        exp_docx = client.post(f"/api/documents/{doc_id}/export/", {"format": "docx"}, content_type="application/json")
+        assert exp_docx.status_code in (200, 201, 202), exp_docx.json()
+        exp_docx_id = exp_docx.json()["id"]
+        dl_exp_docx = client.get(f"/api/exports/{exp_docx_id}/download/")
+        assert dl_exp_docx.status_code == 200
+        docx_bytes = b"".join(dl_exp_docx.streaming_content)
+        with zipfile.ZipFile(io.BytesIO(docx_bytes)) as zf:
+            assert "word/document.xml" in zf.namelist()
+
+        # Presigned redirect support for private downloads
+        redir = client.get(f"/api/exports/{exp_docx_id}/download/?redirect=1")
+        assert redir.status_code == 302
+        assert "storage.supabase.co" in redir["Location"]
+
+        from services.pdf_conversion.libreoffice import resolve_libreoffice_binary
+
+        if resolve_libreoffice_binary():
+            exp_pdf = client.post(f"/api/documents/{doc_id}/export/", {"format": "pdf"}, content_type="application/json")
+            assert exp_pdf.status_code in (200, 201, 202), exp_pdf.json()
+            exp_pdf_id = exp_pdf.json()["id"]
+            dl_exp_pdf = client.get(f"/api/exports/{exp_pdf_id}/download/")
+            assert dl_exp_pdf.status_code == 200
+            assert b"".join(dl_exp_pdf.streaming_content).startswith(b"%PDF-")
+
+        # 5. Unauthorized cross-user access must fail
+        client.force_login(attacker)
+        assert client.get(f"/api/assets/{asset_id}/file/").status_code in {403, 404}
+        assert client.get(f"/api/exports/{exp_docx_id}/download/").status_code in {403, 404}
 
 
 @pytest.mark.django_db
@@ -92,7 +301,6 @@ def test_duplicate_export_request_reuses_active_job(client, monkeypatch):
     client.force_login(user)
     doc = create_document_from_text_or_sample(user, title="Deduplication Doc", text_content="Sample content for export.")
 
-    # Force task dispatch to leave job queued cleanly so duplicate call reuses active job
     monkeypatch.setattr("apps.exports.views.run_export_job_task", lambda _id: None)
 
     r1 = client.post(f"/api/documents/{doc.id}/export/", {"format": "docx"}, content_type="application/json")
@@ -104,22 +312,186 @@ def test_duplicate_export_request_reuses_active_job(client, monkeypatch):
 
 
 @pytest.mark.django_db
-def test_check_production_readiness_strict_flags_local_dev():
+def test_check_production_readiness_strict_flags_local_dev_and_does_not_fake_supabase():
     from django.core.management.base import CommandError
 
     out = io.StringIO()
-    call_command("check_production_readiness", stdout=out)
+    with override_settings(STORAGE_BACKEND="local"):
+        call_command("check_production_readiness", test_storage_roundtrip=True, stdout=out)
     text = out.getvalue()
     assert "Docrift Production Readiness Diagnostics" in text
+    assert "Supabase S3 Endpoint" in text
+    assert "Supabase S3 Roundtrip   : SKIPPED" in text
 
-    with pytest.raises(CommandError):
-        call_command("check_production_readiness", strict=True, stdout=io.StringIO())
+    with override_settings(STORAGE_BACKEND="local"):
+        with pytest.raises(CommandError):
+            call_command("check_production_readiness", strict=True, stdout=io.StringIO())
+
+
+@pytest.mark.django_db
+def test_storage_backend_validation_rejects_invalid_and_missing_credentials():
+    from config.exceptions import DocuPolishError
+
+    with override_settings(STORAGE_BACKEND="local"):
+        assert storage.resolve_storage_backend() == "local"
+        assert storage.is_object_storage_enabled() is False
+
+    with override_settings(STORAGE_BACKEND="r2"):
+        with pytest.raises(DocuPolishError) as exc_bad:
+            storage.resolve_storage_backend()
+        assert exc_bad.value.error_code == "invalid_storage_backend"
+
+    with override_settings(
+        STORAGE_BACKEND="supabase_s3",
+        SUPABASE_S3_ENDPOINT="",
+        SUPABASE_S3_REGION="eu-west-1",
+        SUPABASE_S3_ACCESS_KEY_ID="",
+        SUPABASE_S3_SECRET_ACCESS_KEY="",
+        SUPABASE_STORAGE_BUCKET="docrift-private",
+    ):
+        with pytest.raises(DocuPolishError) as exc_missing:
+            storage._get_s3_client_and_bucket()
+        assert exc_missing.value.error_code == "storage_misconfigured"
+
+    with override_settings(
+        DEBUG=False,
+        TESTING=False,
+        STORAGE_BACKEND="supabase_s3",
+        SUPABASE_S3_ENDPOINT="http://insecure.storage.supabase.co/storage/v1/s3",
+        SUPABASE_S3_REGION="eu-west-1",
+        SUPABASE_S3_ACCESS_KEY_ID="k",
+        SUPABASE_S3_SECRET_ACCESS_KEY="s",
+        SUPABASE_STORAGE_BUCKET="docrift-private",
+    ):
+        with pytest.raises(DocuPolishError) as exc_http:
+            storage._get_s3_client_and_bucket()
+        assert exc_http.value.error_code == "storage_misconfigured"
+
+
+@pytest.mark.django_db
+def test_migrate_local_storage_to_supabase_dry_run_retry_missing_and_failures(tmp_path, monkeypatch):
+    from django.core.management.base import CommandError
+
+    # 1. Refuses migration cleanly if backend is still 'local'
+    with override_settings(STORAGE_BACKEND="local"):
+        with pytest.raises(CommandError) as exc_local:
+            call_command("migrate_local_storage_to_supabase", dry_run=True, stdout=io.StringIO())
+        assert "STORAGE_BACKEND=supabase_s3" in str(exc_local.value)
+
+    # Setup isolated temporary local STORAGE_ROOT with 2 files + 1 missing DB ref
+    (tmp_path / "originals").mkdir()
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "originals" / "a1.pdf").write_bytes(b"%PDF-1.7 one")
+    (tmp_path / "assets" / "img1.png").write_bytes(b"\x89PNGtwo")
+
+    user = User.objects.create_user(email="miguser@example.com", password="Password123!")
+    doc = Document.objects.create(
+        owner=user,
+        title="Mig Doc",
+        original_storage_key="originals/a1.pdf",
+        source_type="pdf",
+    )
+    UploadedAsset.objects.create(
+        document=doc,
+        owner=user,
+        original_filename="missing.png",
+        storage_key="assets/missing_on_disk.png",
+    )
+
+    fake_store, fake_client = _install_mock_supabase_store(monkeypatch)
+    # Restore real _get_paginator + head_object behavior while keeping STORAGE_BACKEND=supabase_s3
+    monkeypatch.setattr("apps.documents.management.commands.migrate_local_storage_to_supabase._get_s3_client_and_bucket", lambda: (fake_client, "docrift-private"))
+    monkeypatch.setattr("apps.documents.management.commands.migrate_local_storage_to_supabase.list_objects", lambda: storage.list_objects())
+
+    with override_settings(
+        STORAGE_ROOT=tmp_path,
+        STORAGE_BACKEND="supabase_s3",
+        STORAGE_KEY_PREFIX="docrift-mig",
+        SUPABASE_S3_ENDPOINT="https://proj.storage.supabase.co/storage/v1/s3",
+        SUPABASE_S3_REGION="eu-west-1",
+        SUPABASE_S3_ACCESS_KEY_ID="ak",
+        SUPABASE_S3_SECRET_ACCESS_KEY="sk",
+        SUPABASE_STORAGE_BUCKET="docrift-private",
+    ):
+        # 2. Dry-run: uploads nothing, reports 2 files + total_bytes + 1 missing DB source file
+        dry_out = io.StringIO()
+        call_command("migrate_local_storage_to_supabase", dry_run=True, stdout=dry_out)
+        dry_txt = dry_out.getvalue()
+        assert len(fake_store) == 0
+        assert "would_upload=2" in dry_txt
+        assert "missing_db_source_files=1" in dry_txt
+        assert (tmp_path / "originals" / "a1.pdf").exists()
+
+        # 3. Partial interrupted migration: pre-seed originals/a1.pdf with matching size -> only assets/img1.png uploaded
+        fake_store["docrift-mig/originals/a1.pdf"] = (b"%PDF-1.7 one", "application/pdf", {})
+        run_out = io.StringIO()
+        call_command("migrate_local_storage_to_supabase", stdout=run_out)
+        run_txt = run_out.getvalue()
+        assert "uploaded=1" in run_txt
+        assert "already_verified=1" in run_txt
+        assert "docrift-mig/assets/img1.png" in fake_store
+        # Source files are NEVER deleted
+        assert (tmp_path / "originals" / "a1.pdf").exists()
+        assert (tmp_path / "assets" / "img1.png").exists()
+
+        # 4. Size mismatch protection skips without --overwrite
+        fake_store["docrift-mig/assets/img1.png"] = (b"DIFF", "image/png", {})
+        mismatch_out = io.StringIO()
+        call_command("migrate_local_storage_to_supabase", stdout=mismatch_out)
+        assert "size_mismatches=1" in mismatch_out.getvalue()
+        assert fake_store["docrift-mig/assets/img1.png"][0] == b"DIFF"
+
+        # 5. Simulated upload failure exits non-zero cleanly
+        fake_client.put_object.side_effect = RuntimeError("network drop")
+        with pytest.raises(CommandError):
+            call_command("migrate_local_storage_to_supabase", overwrite=True, stdout=io.StringIO(), stderr=io.StringIO())
 
 
 @pytest.mark.django_db
 def test_strict_health_returns_503_when_queue_down(client):
-    with patch("config.urls._check_queue_health", return_value=("redis", False)):
-        res = client.get("/api/health/?strict=1")
-        assert res.status_code == 503
-        assert res.json()["status"] == "degraded"
-        assert res.json()["queue_ok"] is False
+    with override_settings(STORAGE_BACKEND="local"):
+        with patch("config.urls._check_queue_health", return_value=("redis", False)):
+            res = client.get("/api/health/?strict=1")
+            assert res.status_code == 503
+            assert res.json()["status"] == "degraded"
+            assert res.json()["queue_ok"] is False
+
+
+@pytest.mark.skipif(
+    not all(
+        os.environ.get(k, "").strip()
+        for k in (
+            "SUPABASE_S3_ENDPOINT",
+            "SUPABASE_S3_REGION",
+            "SUPABASE_S3_ACCESS_KEY_ID",
+            "SUPABASE_S3_SECRET_ACCESS_KEY",
+            "SUPABASE_STORAGE_BUCKET",
+        )
+    ),
+    reason="Real Supabase S3 credentials not configured in environment",
+)
+def test_live_supabase_s3_roundtrip_when_configured():
+    import httpx
+
+    with override_settings(STORAGE_BACKEND="supabase_s3"):
+        ok, backend = storage.check_storage_health()
+        assert ok is True and backend == "supabase_s3"
+        key, sha = storage.write_bytes("temp", ".txt", b"docrift-live-supabase-s3-verify")
+        try:
+            assert storage.storage_exists(key) is True
+            assert storage.read_bytes(key) == b"docrift-live-supabase-s3-verify"
+            meta = storage.get_object_metadata(key)
+            assert meta["bucket"] == os.environ["SUPABASE_STORAGE_BUCKET"]
+            assert meta["sha256"] == sha
+            signed_url = storage.generate_signed_download_url(key, filename="live_diag.txt", content_type="text/plain")
+            assert signed_url
+            # Verify presigned URL works while unsigned URL is blocked (private bucket)
+            dl_res = httpx.get(signed_url, timeout=15)
+            assert dl_res.status_code == 200
+            assert dl_res.content == b"docrift-live-supabase-s3-verify"
+            unsigned_url = signed_url.split("?")[0]
+            priv_res = httpx.get(unsigned_url, timeout=15)
+            assert priv_res.status_code in {400, 401, 403, 404}
+        finally:
+            storage.delete_storage_key(key)
+            assert storage.storage_exists(key) is False

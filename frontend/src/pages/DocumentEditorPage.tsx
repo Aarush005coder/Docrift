@@ -69,7 +69,7 @@ import {
   BASE_DOCUMENT_SETTINGS,
   DEFAULT_FORMATTING_BY_STYLE,
 } from '../features/formatting/formattingCatalog';
-import { apiRequest, ApiError } from '../services/apiClient';
+import { apiRequest, ApiError, resolveApiUrl } from '../services/apiClient';
 import { useEditorStore } from '../store/editorStore';
 import type {
   AIReview,
@@ -122,7 +122,7 @@ function SuggestionMiniPreview({ suggestion }: { suggestion: VisualSuggestion })
     return (
       <div className="rounded-sm border border-light-outline-variant bg-light-surface p-gutter-sm flex items-center justify-center">
         <img
-          src={suggestion.preview_url}
+          src={resolveApiUrl(suggestion.preview_url)}
           alt={suggestion.title}
           className="w-full max-h-[100px] object-contain"
         />
@@ -2182,7 +2182,7 @@ export function DocumentEditorPage() {
                   }}
                   onExportReport={(rid) => {
                     const link = document.createElement('a');
-                    link.href = `/api/documents/${id}/ai-review/${rid}/export/`;
+                    link.href = resolveApiUrl(`/api/documents/${id}/ai-review/${rid}/export/`);
                     link.download = `ai-review-${id}.md`;
                     document.body.appendChild(link);
                     link.click();
@@ -2477,7 +2477,7 @@ export function DocumentEditorPage() {
                       className="border border-light-outline-variant rounded-md p-gutter-sm flex items-center gap-gutter-sm"
                     >
                       <img
-                        src={asset.file_url}
+                        src={resolveApiUrl(asset.file_url)}
                         alt={asset.alt_text || asset.original_filename}
                         className="w-12 h-12 rounded-sm object-cover shrink-0"
                       />

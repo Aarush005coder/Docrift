@@ -175,14 +175,22 @@ STORAGES = {
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# Storage (private local directory in dev; private Cloudflare R2 / S3 bucket in production)
+# Storage (private local directory in dev; private Supabase Storage S3 bucket in production)
 STORAGE_BACKEND = env("STORAGE_BACKEND", default="local").strip().lower()
 STORAGE_ROOT = Path(env("STORAGE_ROOT", default=str(REPO_ROOT / "storage")))
-STORAGE_BUCKET_NAME = env("R2_BUCKET_NAME", default=env("AWS_STORAGE_BUCKET_NAME", default="")).strip()
-STORAGE_ENDPOINT_URL = env("R2_ENDPOINT_URL", default=env("AWS_S3_ENDPOINT_URL", default="")).strip()
-STORAGE_ACCESS_KEY_ID = env("R2_ACCESS_KEY_ID", default=env("AWS_ACCESS_KEY_ID", default="")).strip()
-STORAGE_SECRET_ACCESS_KEY = env("R2_SECRET_ACCESS_KEY", default=env("AWS_SECRET_ACCESS_KEY", default="")).strip()
-STORAGE_REGION = env("R2_REGION", default=env("AWS_S3_REGION_NAME", default="auto")).strip() or "auto"
+SUPABASE_S3_ENDPOINT = env("SUPABASE_S3_ENDPOINT", default="").strip().rstrip("/")
+SUPABASE_S3_REGION = env("SUPABASE_S3_REGION", default="").strip()
+SUPABASE_S3_ACCESS_KEY_ID = env("SUPABASE_S3_ACCESS_KEY_ID", default="").strip()
+SUPABASE_S3_SECRET_ACCESS_KEY = env("SUPABASE_S3_SECRET_ACCESS_KEY", default="").strip()
+SUPABASE_STORAGE_BUCKET = (
+    env("SUPABASE_STORAGE_BUCKET", default="docrift-private").strip() or "docrift-private"
+)
+# Shared normalized aliases used internally by storage adapter
+STORAGE_BUCKET_NAME = SUPABASE_STORAGE_BUCKET
+STORAGE_ENDPOINT_URL = SUPABASE_S3_ENDPOINT
+STORAGE_ACCESS_KEY_ID = SUPABASE_S3_ACCESS_KEY_ID
+STORAGE_SECRET_ACCESS_KEY = SUPABASE_S3_SECRET_ACCESS_KEY
+STORAGE_REGION = SUPABASE_S3_REGION
 STORAGE_KEY_PREFIX = env("STORAGE_KEY_PREFIX", default="docrift").strip().strip("/")
 STORAGE_SIGNED_URL_TTL = max(30, env.int("STORAGE_SIGNED_URL_TTL", default=120))
 MAX_UPLOAD_BYTES = env("MAX_UPLOAD_MB") * 1024 * 1024

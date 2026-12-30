@@ -4,9 +4,9 @@ Architecture:
 - **Frontend**: Vercel (`frontend/`, React + TypeScript + Vite)
 - **Backend API**: Render Docker Web Service (`backend/Dockerfile`, Gunicorn WSGI)
 - **Background Worker**: Render Docker Background Worker (`python manage.py run_huey --workers 2 --worker-type thread`)
-- **Database**: Render PostgreSQL (`DATABASE_URL`)
+- **Database**: Render PostgreSQL (`DATABASE_URL`) — **Render PostgreSQL remains the sole application database**
 - **Queue**: Render Key Value / Valkey (`REDIS_URL`, `noeviction` eviction policy)
-- **Private File Storage**: Cloudflare R2 (`STORAGE_BACKEND=r2`)
+- **Private File Storage**: Supabase Storage S3-compatible private bucket (`docrift-private`, `STORAGE_BACKEND=supabase_s3`)
 - **Email OTP**: Brevo SMTP (`smtp-relay.brevo.com:587` STARTTLS)
 - **AI**: OpenRouter verified free-only models (`google/gemma-4-26b-a4b-it:free`) + rule-based `Basic checks (no AI)` fallback
 
@@ -16,7 +16,7 @@ Architecture:
 
 ### 1. Git Repository Preparation
 1. Verify `.env`, `backend/.env`, `backend/db.sqlite3`, and `storage/` contents are excluded via `.gitignore` and `backend/.dockerignore`.
-2. Remove temporary local screenshot PNGs from `frontend/` (`dashboard_1366_light.png`, `editor_*.png`) if not needed.
+2. Remove temporary local screenshot PNGs from `frontend/` if not needed.
 3. Run pre-commit verification locally:
    ```powershell
    cd C:\Docrift\backend; .\.venv\Scripts\python.exe manage.py check; .\.venv\Scripts\python.exe -m pytest -q
@@ -24,14 +24,22 @@ Architecture:
    ```
 4. Commit and push to GitHub (`main`).
 
-### 2. Private Cloudflare R2 Bucket Creation
-1. Open **Cloudflare Dashboard → R2 Object Storage → Create bucket**:
+### 2. Private Supabase Storage Setup (Object Storage Only)
+Docrift uses **Supabase exclusively for private S3-compatible object storage**. Do **not** migrate application tables away from Render PostgreSQL.
+
+1. Open **Supabase Dashboard → Storage → Buckets → New Bucket**:
    - Bucket name: `docrift-private`
-   - Leave **Public Access disabled** (private bucket only).
-2. Create an **R2 API Token** (`Object Read & Write` scoped only to `docrift-private`):
-   - Note `Access Key ID`, `Secret Access Key`, and S3 Endpoint `https://<account-id>.r2.cloudflarestorage.com`.
-3. (Optional, if using `?redirect=1` signed export downloads) Set R2 **CORS Policy** on `docrift-private` allowing `GET` from your Vercel origin (`https://your-app.vercel.app`) with `AllowedHeaders: ["*"]` and `ExposeHeaders: ["Content-Disposition"]`.
-4. Never put `R2_ACCESS_KEY_ID` or `R2_SECRET_ACCESS_KEY` into Vercel `VITE_*` variables.
+   - Keep **Public bucket UNCHECKED / OFF** (private bucket only).
+2. Open **Supabase Dashboard → Project Settings → Storage → S3 Access Keys**:
+   - Copy **Endpoint URL** (`SUPABASE_S3_ENDPOINT`, format: `https://<project-ref>.storage.supabase.co/storage/v1/s3`).
+   - Copy **Region** (`SUPABASE_S3_REGION`, e.g. `ap-south-1` or the exact region displayed in your S3 Configuration card).
+   - Click **New access key** to generate dedicated S3 credentials:
+     - `SUPABASE_S3_ACCESS_KEY_ID`
+     - `SUPABASE_S3_SECRET_ACCESS_KEY`
+3. Security rules:
+   - Never use `anon` / publishable keys or the Supabase `service_role` key as S3 credentials.
+   - Never place Supabase S3 credentials in Vercel or frontend code.
+   - Django checks document/asset/export ownership before streaming files or generating short-lived (`STORAGE_SIGNED_URL_TTL=120`s) presigned URLs.
 
 ### 3. Render Infrastructure (Blueprint `render.yaml` or Manual)
 1. Push `render.yaml` to GitHub.
@@ -39,18 +47,27 @@ Architecture:
    - **Render PostgreSQL (`docrift-db`)**: Persistent managed Postgres (`DATABASE_URL` injected automatically).
    - **Render Key Value (`docrift-queue`)**: Valkey/Redis instance with `maxmemory-policy: noeviction` so Huey jobs are never evicted under memory pressure (`REDIS_URL` injected automatically).
    - **Render Docker Web Service (`docrift-api`)**: Uses `backend/Dockerfile`, `healthCheckPath: /api/health/?strict=1`, and `preDeployCommand: python manage.py migrate --noinput && python manage.py seed_docupolish && python manage.py seed_templates`.
-   - **Render Docker Worker (`docrift-worker`)**: Uses `backend/Dockerfile` with `python manage.py run_huey --workers 2 --worker-type thread` connected to the same `DATABASE_URL`, `REDIS_URL`, and Cloudflare R2 bucket.
+   - **Render Docker Worker (`docrift-worker`)**: Uses `backend/Dockerfile` with `python manage.py run_huey --workers 2 --worker-type thread` connected to the same `DATABASE_URL`, `REDIS_URL`, and Supabase S3 bucket (`docrift-private`).
 3. Populate `sync: false` secrets in the Render Environment Group **`docrift-shared-env`**:
    - `DJANGO_ALLOWED_HOSTS`: `docrift-api.onrender.com` (plus any custom API domain)
    - `CORS_ALLOWED_ORIGINS`: `https://your-app.vercel.app` (exact origin, no trailing slash)
    - `CSRF_TRUSTED_ORIGINS`: `https://your-app.vercel.app,https://docrift-api.onrender.com`
-   - `R2_BUCKET_NAME`, `R2_ENDPOINT_URL`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`
+   - `STORAGE_BACKEND`: `supabase_s3`
+   - `SUPABASE_S3_ENDPOINT`, `SUPABASE_S3_REGION`, `SUPABASE_S3_ACCESS_KEY_ID`, `SUPABASE_S3_SECRET_ACCESS_KEY`, `SUPABASE_STORAGE_BUCKET=docrift-private`
    - `BREVO_SMTP_LOGIN`, `BREVO_SMTP_KEY`, `DEFAULT_FROM_EMAIL`
    - `OPENROUTER_API_KEY` (leave empty or `OPENROUTER_ENABLED=false` to force rule-based mode only)
 
-> **Important Note on Separate Migrations:** Migrations and `seed_docupolish` / `seed_templates` run **only** in `docrift-api`'s `preDeployCommand`, never independently inside `docrift-worker`, avoiding concurrent migration lock races.
+> **Important Note on Separate Migrations:** Migrations and `seed_docupolish` / `seed_templates` run **only** in `docrift-api`'s `preDeployCommand`, never independently inside `docrift-worker`.
 
-### 4. Vercel Frontend Setup
+### 4. Migrating Local / Existing Objects (If Any Exist)
+If you previously stored files locally in `STORAGE_ROOT` before enabling `supabase_s3`, copy them safely while preserving keys and verifying checksums (source files remain untouched):
+```bash
+python manage.py migrate_local_storage_to_supabase --dry-run
+python manage.py migrate_local_storage_to_supabase
+```
+*(Note: If deploying fresh with no prior Cloudflare R2 production bucket objects, no R2 object migration is required.)*
+
+### 5. Vercel Frontend Setup
 1. Open **Vercel Dashboard → Add New Project**, import GitHub repository:
    - **Root Directory**: `frontend`
    - **Framework Preset**: `Vite`
@@ -58,23 +75,20 @@ Architecture:
    - **Output Directory**: `dist`
 2. Configure **Environment Variables** in Vercel:
    - `VITE_API_BASE_URL` = `https://docrift-api.onrender.com` (or your custom API domain, no trailing slash)
-   - Do **not** add any API keys, DB credentials, SMTP keys, or R2 keys to Vercel.
-3. Deploy. [frontend/vercel.json](file:///C:/Docrift/frontend/vercel.json) handles SPA client-side route rewrites (`/(.*) -> /index.html`) so refreshing `/dashboard`, `/templates`, or `/documents/<id>/editor` works cleanly.
+   - Do **not** add any backend secrets, DB credentials, SMTP keys, or Supabase S3 credentials to Vercel.
+3. Deploy. [frontend/vercel.json](file:///C:/Docrift/frontend/vercel.json) handles SPA client-side route rewrites (`/(.*) -> /index.html`).
 
-### 5. Brevo Production Outbound IP Authorization
+### 6. Brevo Production Outbound IP Authorization
 1. In **Render Dashboard → `docrift-api` → Networking / Connect → Outbound IP Addresses** (and `docrift-worker` if worker sends email), copy the listed **static outbound IPv4 addresses**.
-2. In **Brevo Dashboard → Security → Authorized IPs**, add **only** those production Render outbound IPv4 addresses (do not rely on local Windows IPs for production).
+2. In **Brevo Dashboard → Security → Authorized IPs**, add **only** those production Render outbound IPv4 addresses.
 3. Test real OTP email delivery from the Render Shell (`docrift-api`):
    ```bash
    python manage.py test_brevo_smtp you@example.com
    ```
 
-### 6. Custom Domain & Cookie Hardening (Recommended)
+### 7. Custom Domain & Cookie Hardening (Recommended)
 - Cross-site (`*.vercel.app` -> `*.onrender.com`) works using `CROSS_SITE_COOKIES=true` (`SameSite=None; Secure`) and `GET /api/auth/csrf/`.
-- However, browsers with strict third-party cookie blocking (e.g., Safari ITP) work best when using a shared custom apex domain:
-  - Frontend: `app.yourdomain.com` (Vercel)
-  - Backend: `api.yourdomain.com` (Render)
-  - Set `SESSION_COOKIE_DOMAIN=.yourdomain.com`, `CSRF_COOKIE_DOMAIN=.yourdomain.com`, `CROSS_SITE_COOKIES=false`, and update `CORS_ALLOWED_ORIGINS` / `CSRF_TRUSTED_ORIGINS`.
+- For shared custom apex domains (`app.yourdomain.com` + `api.yourdomain.com`), set `SESSION_COOKIE_DOMAIN=.yourdomain.com`, `CSRF_COOKIE_DOMAIN=.yourdomain.com`, `CROSS_SITE_COOKIES=false`, and update `CORS_ALLOWED_ORIGINS` / `CSRF_TRUSTED_ORIGINS`.
 
 ---
 
@@ -82,12 +96,12 @@ Architecture:
 
 ```bash
 python manage.py check --deploy
-python manage.py check_production_readiness --strict
+python manage.py check_production_readiness --strict --test-storage-roundtrip
 python manage.py test_ocr
 python manage.py test_openrouter
 ```
 And verify HTTP health publicly:
-`GET https://<your-api-domain>/api/health/?strict=1` -> expects `HTTP 200` with `database: "ok"`, `queue_backend: "redis"`, `queue_ok: true`, `storage_backend: "r2_s3"`, `storage_ok: true`, `libreoffice_available: true`, `tesseract_available: true`, `ocr_languages: ["eng", "hin"]`.
+`GET https://<your-api-domain>/api/health/?strict=1` -> expects `HTTP 200` with `database: "ok"`, `queue_backend: "redis"`, `queue_ok: true`, `storage_backend: "supabase_s3"`, `storage_ok: true`, `libreoffice_available: true`, `tesseract_available: true`, `ocr_languages: ["eng", "hin"]`.
 
 ---
 
@@ -102,5 +116,5 @@ And verify HTTP health publicly:
      pg_dump "$DATABASE_URL" --format=custom --no-owner --no-privileges -f docrift_backup.dump
      pg_restore --clean --if-exists --no-owner --no-privileges -d "$DATABASE_URL" docrift_backup.dump
      ```
-4. **R2 Object Storage Versioning:** Enable **Object Versioning** on `docrift-private` in Cloudflare R2 so accidental deletes or overwrites can be recovered.
-5. **Huey Queue & Worker Health:** Monitor `docrift-worker` logs in Render for `run_export_job_task`, `run_document_analysis_task`, and `run_ai_review_task` retry/failure events, and ensure `docrift-queue` (`noeviction`) stays well below max memory.
+4. **Supabase Free-Tier & Storage Monitoring:** Quota (`507 storage_quota_exceeded`), file-size (`413 storage_file_too_large`), credential (`502 storage_unauthorized`), missing bucket (`502 storage_bucket_missing`), and timeout (`504 storage_timeout`) errors surface explicitly without deleting user files or auto-upgrading plans.
+5. **Huey Queue & Worker Health:** Monitor `docrift-worker` logs in Render for `run_export_job_task`, `run_document_analysis_task`, and `run_ai_review_task` retry/failure events, and ensure `docrift-queue` (`noeviction`) stays below max memory.

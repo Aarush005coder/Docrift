@@ -80,17 +80,17 @@ envVarGroups:
       - key: DB_SSL_REQUIRE
         value: "true"
       - key: STORAGE_BACKEND
-        value: r2
-      - key: R2_BUCKET_NAME
+        value: supabase_s3
+      - key: SUPABASE_S3_ENDPOINT
         sync: false
-      - key: R2_ENDPOINT_URL
+      - key: SUPABASE_S3_REGION
         sync: false
-      - key: R2_ACCESS_KEY_ID
+      - key: SUPABASE_S3_ACCESS_KEY_ID
         sync: false
-      - key: R2_SECRET_ACCESS_KEY
+      - key: SUPABASE_S3_SECRET_ACCESS_KEY
         sync: false
-      - key: R2_REGION
-        value: auto
+      - key: SUPABASE_STORAGE_BUCKET
+        value: docrift-private
       - key: STORAGE_KEY_PREFIX
         value: docrift
       - key: STORAGE_SIGNED_URL_TTL
