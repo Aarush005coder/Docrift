@@ -512,12 +512,20 @@ export function RegisterPage() {
         resendAvailableAt: resolveDeadlineIso(challenge.resend_available_at, cdSec),
         notice: challenge.message || "We've sent a verification code to your email address.",
       };
-      sessionStorage.setItem(PENDING_OTP_STORAGE_KEY, JSON.stringify(nextState));
+      try {
+        sessionStorage.setItem(PENDING_OTP_STORAGE_KEY, JSON.stringify(nextState));
+      } catch {
+        // ignore storage errors in restricted browser contexts
+      }
       navigate('/verify-otp', { state: nextState });
     } catch (err) {
-      setServerError(
-        err instanceof ApiError ? err.message : 'Unable to send verification code right now.',
-      );
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error && err.message
+            ? err.message
+            : 'Unable to send verification code right now.';
+      setServerError(msg);
     }
   };
 

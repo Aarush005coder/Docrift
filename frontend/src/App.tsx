@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, isSafeRedirectPath, useAuth } from './features/auth/AuthProvider';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { HomeUploadPage } from './pages/HomeUploadPage';
 import { LoginPage, PasswordResetPage, RegisterPage, VerifyOtpPage } from './pages/AuthPages';
 import { DashboardPage } from './pages/DashboardPage';
@@ -172,8 +173,10 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <AppRoutes />
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <AppRoutes />
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }

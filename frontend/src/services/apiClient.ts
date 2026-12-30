@@ -19,12 +19,27 @@ export class ApiError extends Error {
   }
 }
 
-const rawApiOrigin =
-  import.meta.env.VITE_API_BASE_URL ||
-  (import.meta.env.PROD ? import.meta.env.VITE_API_ORIGIN : '') ||
-  '';
+const DEFAULT_PRODUCTION_API_ORIGIN = 'https://docrift-api-jy6v.onrender.com';
 
-export const API_BASE_URL = String(rawApiOrigin).trim().replace(/\/+$/, '');
+function sanitizeOrigin(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim().replace(/\/+$/, '');
+  if (!trimmed || trimmed === 'undefined' || trimmed === 'null') return '';
+  return trimmed;
+}
+
+const configuredBase = sanitizeOrigin(import.meta.env.VITE_API_BASE_URL);
+const configuredOrigin = sanitizeOrigin(import.meta.env.VITE_API_ORIGIN);
+
+if (import.meta.env.PROD && !configuredBase && !configuredOrigin) {
+  console.warn(
+    `[Docrift] VITE_API_ORIGIN is not configured; falling back to ${DEFAULT_PRODUCTION_API_ORIGIN}`,
+  );
+}
+
+export const API_BASE_URL =
+  configuredBase ||
+  (import.meta.env.PROD ? configuredOrigin || DEFAULT_PRODUCTION_API_ORIGIN : '');
 
 let cachedCsrfToken = '';
 let pendingCsrfFetch: Promise<string> | null = null;
@@ -122,7 +137,7 @@ export async function apiRequest<T>(
 
   const contentType = response.headers.get('content-type') || '';
   const data = contentType.includes('application/json')
-    ? await response.json()
+    ? await response.json().catch(() => null)
     : null;
 
   if (!response.ok) {

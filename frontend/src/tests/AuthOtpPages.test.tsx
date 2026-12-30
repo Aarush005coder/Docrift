@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import App from '../App';
+import { ErrorBoundary } from '../components/common/ErrorBoundary';
 
 function renderAuthRoute(route: string) {
   const qc = new QueryClient({
@@ -298,5 +299,58 @@ describe('Premium Auth Pages, 6-Box OTP & Forgot Password Flows', () => {
     await screen.findByRole('heading', { name: /Enter verification code/i });
     expect(screen.getByText(/Code expires in 03:0/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Resend in 1[89]s/i })).toBeDisabled();
+  });
+
+  it('displays register API error cleanly without crashing the Register component', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/api/auth/me/')) {
+          return new Response('{}', { status: 401 });
+        }
+        if (url.includes('/api/auth/register/')) {
+          return new Response(
+            JSON.stringify({ message: 'Unable to send email right now.', code: 'email_delivery_failed' }),
+            { status: 502, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response('{}', { status: 200 });
+      }),
+    );
+
+    renderAuthRoute('/register');
+    await screen.findByRole('heading', { name: /Create your Docrift account/i });
+
+    fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Alex Morgan' } });
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'alex@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password (min 10 characters)'), {
+      target: { value: 'StrongPassword!99' },
+    });
+    fireEvent.change(screen.getByLabelText('Confirm password'), {
+      target: { value: 'StrongPassword!99' },
+    });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: /Create Account/i }));
+
+    await screen.findByText('Unable to send email right now.');
+    expect(screen.getByRole('heading', { name: /Create your Docrift account/i })).toBeInTheDocument();
+  });
+
+  it('catches unexpected render errors inside ErrorBoundary instead of rendering a blank white screen', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    function Bomb(): never {
+      throw new Error('boom during render');
+    }
+
+    render(
+      <ErrorBoundary>
+        <Bomb />
+      </ErrorBoundary>,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/Something went wrong/i);
+    expect(screen.getByRole('button', { name: /Refresh Page/i })).toBeInTheDocument();
+    spy.mockRestore();
   });
 });
