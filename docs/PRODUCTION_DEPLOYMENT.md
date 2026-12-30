@@ -54,7 +54,8 @@ Because Render Free web services block outbound SMTP (`25`, `465`, `587`), gener
    - `SUPABASE_S3_ENDPOINT`, `SUPABASE_S3_REGION=eu-west-1`, `SUPABASE_S3_ACCESS_KEY_ID`, `SUPABASE_S3_SECRET_ACCESS_KEY`
    - `BREVO_API_KEY`, `DEFAULT_FROM_EMAIL`
    - `OPENROUTER_API_KEY`
-4. Verify deployment health (`GET https://<render-api-host>/api/health/?strict=1` -> `HTTP 200` with `queue_backend: "in_process"`, `storage_backend: "supabase_s3"`, `database: "ok"`).
+4. Render Free (`render.yaml`) does not support `preDeployCommand`, so `RUN_MIGRATIONS_ON_START=true` on `docrift-api` runs `python manage.py startup_prepare` (PostgreSQL session advisory lock `742819503` + `migrate --noinput` + `seed_docupolish` + `seed_templates` on a single DB connection) fail-fast before Gunicorn accepts requests.
+5. Verify deployment health (`GET https://<render-api-host>/api/health/?strict=1` -> `HTTP 200` with `queue_backend: "in_process"`, `storage_backend: "supabase_s3"`, `database: "ok"`).
 
 ### 5. Post-Deployment Render Shell Verification
 ```bash

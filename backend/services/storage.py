@@ -423,7 +423,13 @@ def list_objects(subdir: str = "") -> dict[str, dict[str, Any]]:
 
 def check_storage_health() -> tuple[bool, str]:
     """Verify configured storage backend availability without exposing secrets."""
-    if is_object_storage_enabled():
+    try:
+        object_enabled = is_object_storage_enabled()
+    except Exception as exc:
+        logger.warning("Storage backend resolution failed: %s", type(exc).__name__)
+        return False, str(getattr(settings, "STORAGE_BACKEND", "invalid") or "invalid")
+
+    if object_enabled:
         try:
             client, bucket = _get_s3_client_and_bucket()
             client.head_bucket(Bucket=bucket)

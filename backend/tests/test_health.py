@@ -27,3 +27,17 @@ def test_unauthenticated_endpoint_uses_standard_error_envelope() -> None:
     if res.status_code >= 400:
         body = res.json()
         assert {"code", "message", "details", "request_id"}.issubset(body.keys())
+
+
+@pytest.mark.django_db
+def test_health_endpoint_handles_invalid_storage_without_crashing(settings) -> None:
+    client = APIClient()
+    settings.STORAGE_BACKEND = "r2"
+    res = client.get("/api/health/")
+    assert res.status_code == 200
+    assert res.json()["status"] == "degraded"
+    assert res.json()["storage_ok"] is False
+
+    res_strict = client.get("/api/health/?strict=1")
+    assert res_strict.status_code == 503
+    assert res_strict.json()["status"] == "degraded"

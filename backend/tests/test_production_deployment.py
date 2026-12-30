@@ -500,29 +500,54 @@ def test_live_supabase_s3_roundtrip_when_configured():
 def test_free_blueprint_zero_cost_and_paid_blueprint_preserved():
     from pathlib import Path
 
+    import yaml
+
     repo_root = Path(__file__).resolve().parents[2]
     free_bp = (repo_root / "render.yaml").read_text(encoding="utf-8")
     paid_bp = (repo_root / "render.paid.yaml").read_text(encoding="utf-8")
+    dockerfile = (repo_root / "backend" / "Dockerfile").read_text(encoding="utf-8")
 
-    # Default render.yaml MUST strictly use free tier ($0/month) with zero paid resources
-    assert "plan: free" in free_bp
+    parsed_free = yaml.safe_load(free_bp)
+    parsed_paid = yaml.safe_load(paid_bp)
+
+    # Default render.yaml MUST strictly validate as $0/month Render Free Blueprint (no paid services, no preDeployCommand)
+    assert len(parsed_free["services"]) == 1
+    free_svc = parsed_free["services"][0]
+    assert free_svc["name"] == "docrift-api"
+    assert free_svc["type"] == "web"
+    assert free_svc["runtime"] == "docker"
+    assert free_svc["plan"] == "free"
+    assert "preDeployCommand" not in free_svc
+    assert "databases" not in parsed_free
+    assert "preDeployCommand" not in free_bp
     assert "plan: standard" not in free_bp
     assert "plan: starter" not in free_bp
     assert "plan: basic-256mb" not in free_bp
-    assert "type: worker" not in free_bp
-    assert "type: keyvalue" not in free_bp
-    assert "databases:" not in free_bp
-    assert "ASYNC_EXECUTION_MODE" in free_bp and "in_process" in free_bp
-    assert "EMAIL_TRANSPORT" in free_bp and "brevo_api" in free_bp
-    assert 'WEB_CONCURRENCY' in free_bp and 'value: "1"' in free_bp
-    assert 'GUNICORN_THREADS' in free_bp and 'value: "2"' in free_bp
+
+    svc_env = {e["key"]: e.get("value") for e in free_svc["envVars"] if "key" in e}
+    assert svc_env["WEB_CONCURRENCY"] == "1"
+    assert svc_env["GUNICORN_THREADS"] == "2"
+    assert svc_env["RUN_MIGRATIONS_ON_START"] == "true"
+
+    shared_groups = {g["name"]: {v["key"]: v.get("value") for v in g["envVars"]} for g in parsed_free["envVarGroups"]}
+    shared_env = shared_groups["docrift-shared-env"]
+    assert shared_env["ASYNC_EXECUTION_MODE"] == "in_process"
+    assert shared_env["EMAIL_TRANSPORT"] == "brevo_api"
+    assert shared_env["STORAGE_BACKEND"] == "supabase_s3"
+    assert shared_env["SUPABASE_STORAGE_BUCKET"] == "docrift-private"
+
+    # Dockerfile startup migrations must run fail-fast BEFORE exec gunicorn (never flush/reset)
+    assert "RUN_MIGRATIONS_ON_START" in dockerfile
+    assert "set -e;" in dockerfile
+    assert "python manage.py startup_prepare" in dockerfile
+    assert dockerfile.index("startup_prepare") < dockerfile.index("exec gunicorn")
+    assert "flush" not in dockerfile.lower() and "reset_db" not in dockerfile.lower()
 
     # Inactive paid blueprint retains original paid definitions cleanly
     assert "INACTIVE PAID REFERENCE BLUEPRINT" in paid_bp
-    assert "docrift-worker" in paid_bp
-    assert "docrift-queue" in paid_bp
-    assert "docrift-db" in paid_bp
-    assert "plan: standard" in paid_bp
+    assert [s["name"] for s in parsed_paid["services"]] == ["docrift-api", "docrift-worker", "docrift-queue"]
+    assert parsed_paid["databases"][0]["name"] == "docrift-db"
+    assert parsed_paid["services"][0]["plan"] == "standard"
 
 
 @pytest.mark.django_db(transaction=True)
@@ -662,4 +687,178 @@ def test_free_profile_production_readiness_diagnostics():
         assert "Deployment Profile      : free" in txt
         assert "Async Execution Mode    : in_process" in txt
         assert "Email Transport         : brevo_api (configured=True)" in txt
+        assert txt.startswith("=== Docrift Production Readiness Diagnostics ===") or "Email Transport" in txt
         assert "REDIS_URL not configured" not in txt
+
+
+@pytest.mark.django_db
+def test_startup_prepare_postgres_advisory_lock_same_connection_timeout_and_failure(monkeypatch):
+    from django.core.management.base import CommandError
+    from django.db import DatabaseError
+
+    from apps.documents.management.commands import startup_prepare as sp_mod
+
+    class _RecordingCursor:
+        def __init__(self, state):
+            self.state = state
+            self._last_row = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def execute(self, sql, params=None):
+            conn_id = id(self.state["conn"])
+            self.state["events"].append(("sql", conn_id, sql, tuple(params or ())))
+            if "pg_try_advisory_lock" in sql:
+                res = (
+                    self.state["lock_sequence"].pop(0)
+                    if self.state["lock_sequence"]
+                    else self.state["default_lock_result"]
+                )
+                self._last_row = (res,)
+                if res:
+                    self.state["locked"] = True
+            elif "pg_advisory_unlock" in sql:
+                assert self.state["needs_rollback"] is False, "must rollback aborted txn before unlock"
+                was_locked = self.state["locked"]
+                self.state["locked"] = False
+                self._last_row = (was_locked,)
+
+        def fetchone(self):
+            return self._last_row
+
+    class _FakePgConnection:
+        vendor = "postgresql"
+
+        def __init__(self, lock_sequence, *, default_lock_result=True, needs_rollback=False):
+            self.needs_rollback = needs_rollback
+            self.state = {
+                "conn": self,
+                "events": [],
+                "lock_sequence": list(lock_sequence),
+                "default_lock_result": default_lock_result,
+                "locked": False,
+                "needs_rollback": needs_rollback,
+            }
+            self.connect_error = None
+
+        def ensure_connection(self):
+            if self.connect_error is not None:
+                raise self.connect_error
+
+        def cursor(self):
+            self.state["needs_rollback"] = self.needs_rollback
+            return _RecordingCursor(self.state)
+
+        def rollback(self):
+            self.needs_rollback = False
+            self.state["needs_rollback"] = False
+
+    # 1. Contention then acquisition + same connection preserved through migrate/seed/unlock
+    pg_conn = _FakePgConnection([False, False, True])
+    called_cmds = []
+
+    def fake_call_command(name, *args, **kwargs):
+        assert pg_conn.state["locked"] is True, f"{name} ran without holding advisory lock!"
+        called_cmds.append((name, id(pg_conn)))
+
+    monkeypatch.setattr(sp_mod, "connection", pg_conn)
+    monkeypatch.setattr(sp_mod, "call_command", fake_call_command)
+    monkeypatch.setattr(sp_mod.time, "sleep", lambda _s: None)
+
+    out = io.StringIO()
+    call_command("startup_prepare", lock_timeout=5.0, poll_interval=0.01, stdout=out)
+    assert pg_conn.state["locked"] is False
+    assert [c[0] for c in called_cmds] == ["migrate", "seed_docupolish", "seed_templates"]
+    assert all(c[1] == id(pg_conn) for c in called_cmds)
+    assert pg_conn.state["events"][0][2].startswith("SELECT pg_try_advisory_lock")
+    assert pg_conn.state["events"][-1][2].startswith("SELECT pg_advisory_unlock")
+
+    # 2. Lock timeout fails cleanly without running migrate/seeds and never calls unlock
+    pg_timeout = _FakePgConnection([], default_lock_result=False)
+    monkeypatch.setattr(sp_mod, "connection", pg_timeout)
+    called_cmds.clear()
+    ticks = iter([0.0, 0.01, 0.02, 0.05])
+    monkeypatch.setattr(sp_mod.time, "monotonic", lambda: next(ticks, 1.0))
+
+    with pytest.raises(CommandError) as exc_to:
+        call_command("startup_prepare", lock_timeout=0.02, poll_interval=0.01, stdout=io.StringIO())
+    assert "Timed out" in str(exc_to.value)
+    assert called_cmds == []
+    assert all("pg_advisory_unlock" not in e[2] for e in pg_timeout.state["events"])
+
+    # 3. Migration failure rolls back aborted txn, releases advisory lock in finally, and fails non-zero
+    pg_fail = _FakePgConnection([True], needs_rollback=True)
+    monkeypatch.setattr(sp_mod, "connection", pg_fail)
+
+    def failing_migrate(name, *args, **kwargs):
+        if name == "migrate":
+            raise RuntimeError("simulated migration failure")
+
+    monkeypatch.setattr(sp_mod, "call_command", failing_migrate)
+    with pytest.raises(CommandError) as exc_fail:
+        call_command("startup_prepare", lock_timeout=2.0, stdout=io.StringIO())
+    assert "Startup prepare failed" in str(exc_fail.value)
+    assert pg_fail.state["locked"] is False
+    assert pg_fail.needs_rollback is False
+    assert any("pg_advisory_unlock" in e[2] for e in pg_fail.state["events"])
+
+    # 4. Connection failure raises CommandError cleanly
+    pg_down = _FakePgConnection([True])
+    pg_down.connect_error = DatabaseError("connection refused")
+    monkeypatch.setattr(sp_mod, "connection", pg_down)
+    with pytest.raises(CommandError) as exc_conn:
+        call_command("startup_prepare", lock_timeout=2.0, stdout=io.StringIO())
+    assert "Cannot connect to PostgreSQL" in str(exc_conn.value)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_startup_prepare_sqlite_concurrent_and_repeated_idempotent(monkeypatch):
+    import threading
+    import time
+
+    from apps.documents.management.commands import startup_prepare as sp_mod
+
+    timeline = []
+    timeline_lock = threading.Lock()
+    active = {"count": 0, "max_concurrent": 0}
+
+    def tracked_call_command(name, *args, **kwargs):
+        if name == "migrate":
+            with timeline_lock:
+                active["count"] += 1
+                active["max_concurrent"] = max(active["max_concurrent"], active["count"])
+                timeline.append(f"start:{threading.current_thread().name}")
+            time.sleep(0.08)
+            with timeline_lock:
+                timeline.append(f"end:{threading.current_thread().name}")
+                active["count"] -= 1
+
+    monkeypatch.setattr(sp_mod, "call_command", tracked_call_command)
+
+    errors = []
+
+    def worker(idx):
+        try:
+            call_command("startup_prepare", lock_timeout=5.0, poll_interval=0.01, stdout=io.StringIO())
+        except Exception as exc:
+            errors.append(exc)
+
+    t1 = threading.Thread(target=worker, args=(1,), name="w1")
+    t2 = threading.Thread(target=worker, args=(2,), name="w2")
+    t1.start()
+    t2.start()
+    t1.join(timeout=10)
+    t2.join(timeout=10)
+
+    assert errors == []
+    assert active["max_concurrent"] == 1
+    assert len(timeline) == 4
+    # Second caller could not start before first finished
+    assert timeline[1].startswith("end:")
+
+    # Repeated invocation stays cleanly idempotent
+    call_command("startup_prepare", lock_timeout=5.0, stdout=io.StringIO())

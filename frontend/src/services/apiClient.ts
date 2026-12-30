@@ -19,7 +19,12 @@ export class ApiError extends Error {
   }
 }
 
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+const rawApiOrigin =
+  import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.PROD ? import.meta.env.VITE_API_ORIGIN : '') ||
+  '';
+
+export const API_BASE_URL = String(rawApiOrigin).trim().replace(/\/+$/, '');
 
 let cachedCsrfToken = '';
 let pendingCsrfFetch: Promise<string> | null = null;
@@ -55,7 +60,7 @@ export async function ensureCsrfToken(): Promise<string> {
     return cookieToken;
   }
   if (cachedCsrfToken) return cachedCsrfToken;
-  if (!API_BASE_URL || typeof fetch === 'undefined') return '';
+  if (typeof fetch === 'undefined') return '';
   if (pendingCsrfFetch) return pendingCsrfFetch;
 
   pendingCsrfFetch = (async () => {
