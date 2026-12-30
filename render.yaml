@@ -17,13 +17,14 @@ services:
     region: oregon
     autoDeployTrigger: commit
     healthCheckPath: /api/health/?strict=1
-    preDeployCommand: python manage.py migrate --noinput && python manage.py seed_docupolish && python manage.py seed_templates
     envVars:
       - fromGroup: docrift-shared-env
       - key: WEB_CONCURRENCY
         value: "1"
       - key: GUNICORN_THREADS
         value: "2"
+      - key: RUN_MIGRATIONS_ON_START
+        value: "true"
 
 envVarGroups:
   - name: docrift-shared-env
