@@ -279,8 +279,12 @@ CORS_ALLOWED_ORIGIN_REGEXES = _clean_csv_items(
         default=[r"^https://docrift-frontend(?:-[a-z0-9-]+)?\.vercel\.app$"],
     )
 )
+from corsheaders.defaults import default_headers, default_methods
+
 CORS_ALLOW_ALL_ORIGINS = env.bool("CORS_ALLOW_ALL_ORIGINS", default=False)
 CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOW_METHODS = list(default_methods)
+CORS_ALLOW_HEADERS = [*list(default_headers), "x-csrftoken", "x-request-id"]
 CORS_EXPOSE_HEADERS = ["X-CSRFToken", "Content-Disposition", "X-Request-Id"]
 CSRF_TRUSTED_ORIGINS = _clean_csv_items(
     env.list(

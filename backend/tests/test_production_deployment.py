@@ -892,3 +892,17 @@ def test_cors_preflight_and_csrf_for_vercel_production_and_git_preview_origins(s
         HTTP_ACCESS_CONTROL_REQUEST_METHOD="POST",
     )
     assert untrusted.headers.get("Access-Control-Allow-Origin") is None
+    assert "POST" in settings.CORS_ALLOW_METHODS
+    assert "x-csrftoken" in [h.lower() for h in settings.CORS_ALLOW_HEADERS]
+    assert "x-request-id" in [h.lower() for h in settings.CORS_ALLOW_HEADERS]
+
+    # Verify both root and frontend vercel.json contain /api/(.*) proxy and /(.*) SPA fallback
+    import json
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[2]
+    for cfg_path in (repo_root / "vercel.json", repo_root / "frontend" / "vercel.json"):
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        assert cfg["rewrites"][0]["source"] == "/api/(.*)"
+        assert cfg["rewrites"][0]["destination"].endswith("/api/$1")
+        assert cfg["rewrites"][1] == {"source": "/(.*)", "destination": "/index.html"}
