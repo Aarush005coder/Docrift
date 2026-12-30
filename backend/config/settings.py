@@ -48,12 +48,24 @@ for candidate_env in (BASE_DIR / ".env", REPO_ROOT / ".env"):
     if candidate_env.exists():
         environ.Env.read_env(str(candidate_env))
 
+def _clean_csv_items(values: list[str], *, strip_trailing_slash: bool = False) -> list[str]:
+    cleaned: list[str] = []
+    for raw in values:
+        item = str(raw or "").strip()
+        if strip_trailing_slash:
+            item = item.rstrip("/")
+        if item and item not in cleaned:
+            cleaned.append(item)
+    return cleaned
+
+
 SECRET_KEY = env("DJANGO_SECRET_KEY", default="dev-insecure-only-override-in-env")
 DEBUG = env("DJANGO_DEBUG")
-ALLOWED_HOSTS: list[str] = list(env("DJANGO_ALLOWED_HOSTS"))
+ALLOWED_HOSTS: list[str] = _clean_csv_items(list(env("DJANGO_ALLOWED_HOSTS")))
 RENDER_EXTERNAL_HOSTNAME = env("RENDER_EXTERNAL_HOSTNAME", default="").strip()
-if RENDER_EXTERNAL_HOSTNAME and RENDER_EXTERNAL_HOSTNAME not in ALLOWED_HOSTS:
-    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
+for _host in (RENDER_EXTERNAL_HOSTNAME, ".onrender.com", ".vercel.app"):
+    if _host and _host not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(_host)
 
 TESTING = "pytest" in sys.modules or "test" in sys.argv
 
@@ -88,10 +100,10 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "corsheaders.middleware.CorsMiddleware",
     "config.middleware.RequestIdMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
-    "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -254,16 +266,33 @@ EMAIL_USE_SSL = False
 EMAIL_TIMEOUT = 15
 
 # CORS & CSRF
-CORS_ALLOWED_ORIGINS = env.list(
-    "CORS_ALLOWED_ORIGINS",
-    default=["http://localhost:5173", "http://127.0.0.1:5173"],
+CORS_ALLOWED_ORIGINS = _clean_csv_items(
+    env.list(
+        "CORS_ALLOWED_ORIGINS",
+        default=["http://localhost:5173", "http://127.0.0.1:5173"],
+    ),
+    strip_trailing_slash=True,
 )
+CORS_ALLOWED_ORIGIN_REGEXES = _clean_csv_items(
+    env.list(
+        "CORS_ALLOWED_ORIGIN_REGEXES",
+        default=[r"^https://docrift-frontend(?:-[a-z0-9-]+)?\.vercel\.app$"],
+    )
+)
+CORS_ALLOW_ALL_ORIGINS = env.bool("CORS_ALLOW_ALL_ORIGINS", default=False)
 CORS_ALLOW_CREDENTIALS = True
 CORS_EXPOSE_HEADERS = ["X-CSRFToken", "Content-Disposition", "X-Request-Id"]
-CSRF_TRUSTED_ORIGINS = env.list(
-    "CSRF_TRUSTED_ORIGINS",
-    default=["http://localhost:5173", "http://127.0.0.1:5173"],
+CSRF_TRUSTED_ORIGINS = _clean_csv_items(
+    env.list(
+        "CSRF_TRUSTED_ORIGINS",
+        default=["http://localhost:5173", "http://127.0.0.1:5173"],
+    ),
+    strip_trailing_slash=True,
 )
+if not DEBUG and not TESTING:
+    for _trusted_origin in ("https://*.vercel.app", "https://*.onrender.com"):
+        if _trusted_origin not in CSRF_TRUSTED_ORIGINS:
+            CSRF_TRUSTED_ORIGINS.append(_trusted_origin)
 
 # Cookie & Header Security
 CROSS_SITE_COOKIES = env.bool("CROSS_SITE_COOKIES", default=(not DEBUG and not TESTING))

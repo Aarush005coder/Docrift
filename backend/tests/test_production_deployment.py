@@ -862,3 +862,33 @@ def test_startup_prepare_sqlite_concurrent_and_repeated_idempotent(monkeypatch):
 
     # Repeated invocation stays cleanly idempotent
     call_command("startup_prepare", lock_timeout=5.0, stdout=io.StringIO())
+
+
+@pytest.mark.django_db
+def test_cors_preflight_and_csrf_for_vercel_production_and_git_preview_origins(settings, client):
+    assert settings.MIDDLEWARE[0] == "corsheaders.middleware.CorsMiddleware"
+    assert ".onrender.com" in settings.ALLOWED_HOSTS
+    assert ".vercel.app" in settings.ALLOWED_HOSTS
+
+    # Verify both primary Vercel domain and branch preview domain receive CORS + credentials headers
+    for origin in (
+        "https://docrift-frontend.vercel.app",
+        "https://docrift-frontend-git-main-aarush01.vercel.app",
+    ):
+        res = client.options(
+            "/api/auth/register/",
+            HTTP_ORIGIN=origin,
+            HTTP_ACCESS_CONTROL_REQUEST_METHOD="POST",
+            HTTP_ACCESS_CONTROL_REQUEST_HEADERS="content-type,x-csrftoken",
+        )
+        assert res.status_code == 200
+        assert res.headers.get("Access-Control-Allow-Origin") == origin
+        assert res.headers.get("Access-Control-Allow-Credentials") == "true"
+
+    # Untrusted external origin must NOT receive Access-Control-Allow-Origin
+    untrusted = client.options(
+        "/api/auth/register/",
+        HTTP_ORIGIN="https://evil.example.com",
+        HTTP_ACCESS_CONTROL_REQUEST_METHOD="POST",
+    )
+    assert untrusted.headers.get("Access-Control-Allow-Origin") is None
