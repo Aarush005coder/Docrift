@@ -232,18 +232,29 @@ def run_mapped_openrouter_test() -> dict[str, Any]:
     diag = run_openrouter_diagnostics(send_completion=True)
     raw_status = str(diag.get("status") or "")
     reason = str(diag.get("reason") or "")
+    error_category = str(diag.get("error_category") or "")
     lower_reason = reason.lower()
 
     if raw_status == "success":
         mapped = "connected"
-    elif "disabled" in lower_reason or "api key" in lower_reason and "missing" in lower_reason:
+    elif "disabled" in lower_reason or ("api key" in lower_reason and "not configured" in lower_reason):
         mapped = "not_configured"
-    elif "401" in lower_reason or "403" in lower_reason or "auth" in lower_reason:
+    elif error_category == "INVALID_API_KEY" or "401" in lower_reason:
         mapped = "authentication_failed"
-    elif "429" in lower_reason or "limit" in lower_reason or "quota" in lower_reason:
+    elif error_category == "PROVIDER_RATE_LIMITED":
+        mapped = "provider_rate_limited"
+    elif error_category == "OPENROUTER_DAILY_LIMIT_REACHED":
         mapped = "free_limit_reached"
+    elif error_category == "OPENROUTER_REQUEST_RATE_LIMITED":
+        mapped = "rate_limited"
+    elif error_category == "INSUFFICIENT_CREDITS":
+        mapped = "insufficient_credits"
+    elif error_category == "NETWORK_TIMEOUT":
+        mapped = "provider_unavailable"
     elif "pricing" in lower_reason or "paid" in lower_reason or "allowlist" in lower_reason:
         mapped = "pricing_verification_failed"
+    elif "429" in lower_reason:
+        mapped = "provider_rate_limited"
     else:
         mapped = "model_unavailable"
 

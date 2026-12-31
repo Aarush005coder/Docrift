@@ -3,10 +3,12 @@ import { render, screen, waitFor, renderHook, act } from '@testing-library/react
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactNode } from 'react';
+import { AIReviewPanel } from '../components/ai/AIReviewPanel';
 import { EnhanceWithAIButton } from '../components/ai/EnhanceWithAIButton';
 import { useEnhanceWithAI } from '../features/aiReview/useEnhanceWithAI';
 import { AuthProvider } from '../features/auth/AuthProvider';
 import { useAIReviewStore } from '../store/aiReviewStore';
+import type { AIReview, AIReviewPreflight } from '../types/docupolish';
 
 function createWrapper() {
   const qc = new QueryClient({
@@ -197,5 +199,125 @@ describe('Enhance with AI Unified Hook & Button States', () => {
         msg: "Today's free AI limit has been reached.",
       }),
     );
+  });
+
+  it('renders temporary busy banner with Retry and shows verified free fallback model info when completed', () => {
+    const preflight: AIReviewPreflight = {
+      version_number: 1,
+      sections_count: 2,
+      reviewable_blocks: 3,
+      skipped_count: 0,
+      estimated_requests: 2,
+      remaining_daily_requests: 15,
+      daily_limit: 15,
+      used_today: 0,
+      exceeds_remaining: false,
+      exceeds_quota: false,
+      cloud_configured: true,
+      ollama_enabled: false,
+      active_model: 'google/gemma-4-26b-a4b-it:free',
+      consent_granted: true,
+      consent_text: 'Cloud notice',
+      consent_version: 'v1',
+      enhance_my_doc_running: false,
+      review_running: false,
+      disabled_reasons: [],
+    };
+
+    const baseReview: AIReview = {
+      id: 'rev-1',
+      review_id: 'rev-1',
+      document_id: 'doc-1',
+      version_number: 1,
+      content_hash: 'hash-1',
+      options_json: {},
+      status: 'failed',
+      provider_used: 'openrouter',
+      model_id: 'google/gemma-4-26b-a4b-it:free',
+      current_stage: 'analyzing_sections',
+      stages_json: [],
+      sections_total: 2,
+      sections_analyzed: 0,
+      sections_skipped_json: [],
+      chunks_total: 1,
+      chunks_completed: 0,
+      failed_chunks_json: [],
+      summary_json: {
+        total: 0,
+        sections_analyzed: 0,
+        sections_skipped_count: 0,
+        reading_order_uncertain: false,
+        by_type: {
+          grammar: 0,
+          clarity: 0,
+          content: 0,
+          structure: 0,
+          consistency: 0,
+          missing_content: 0,
+        },
+        by_priority: {
+          high: 0,
+          medium: 0,
+          low: 0,
+        },
+      },
+      overall_assessment: '',
+      progress_message: 'Failed',
+      error_code: 'provider_rate_limited',
+      error_message: 'Free AI providers are temporarily rate-limited upstream. Please retry in a moment.',
+      request_count: 2,
+      estimated_requests: 2,
+      created_at: '2026-12-31T10:00:00Z',
+      started_at: '2026-12-31T10:00:00Z',
+      finished_at: '2026-12-31T10:00:05Z',
+    };
+
+    const onRetryReview = vi.fn();
+    const commonProps = {
+      docTypeDefault: 'technical' as const,
+      preflight,
+      reviewsList: [baseReview],
+      suggestions: [],
+      liveBlockHashes: {},
+      liveBlockTexts: {},
+      onSelectReviewId: vi.fn(),
+      onStartReview: vi.fn(),
+      onCancelReview: vi.fn(),
+      onRetryFailedChunks: vi.fn(),
+      onRetryReview,
+      onJumpToSuggestion: vi.fn(),
+      onCompareSuggestion: vi.fn(),
+      onApplySuggestion: vi.fn(),
+      onRevertSuggestion: vi.fn(),
+      onIgnoreSuggestion: vi.fn(),
+      onRegenerateSuggestion: vi.fn(),
+      onApplyBulk: vi.fn(),
+      onAddMissingSection: vi.fn(),
+    };
+
+    const { rerender } = render(<AIReviewPanel {...commonProps} activeReview={baseReview} />);
+    expect(screen.getByText(/Free AI providers are temporarily busy/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Retry Analysis/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Run Basic checks/i })).toBeInTheDocument();
+
+    const completedWithFallback: AIReview = {
+      ...baseReview,
+      status: 'completed',
+      model_id: 'google/gemma-4-31b-it:free',
+      error_code: '',
+      error_message: '',
+      overall_assessment: 'Completed cleanly.',
+    };
+    rerender(
+      <AIReviewPanel
+        {...commonProps}
+        reviewsList={[completedWithFallback]}
+        activeReview={completedWithFallback}
+      />,
+    );
+    expect(
+      screen.getByText(/Completed with verified free fallback model google\/gemma-4-31b-it:free/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText('google/gemma-4-31b-it:free')).toBeInTheDocument();
   });
 });

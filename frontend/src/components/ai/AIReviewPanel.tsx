@@ -494,32 +494,48 @@ export function AIReviewPanel({
       )}
 
       {/* E3. Failure Banner with Retry + Fallback Action */}
-      {activeReview?.status === 'failed' && (
-        <div className="rounded-lg border border-light-error/40 bg-light-error-container/50 p-3 flex flex-col gap-2">
-          <div className="flex items-start gap-2 text-light-on-error-container">
-            <CircleAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-            <div className="text-[12px] font-body">
-              <strong className="block font-label">
-                AI analysis couldn&apos;t be completed. Your document is safe and unchanged.
-              </strong>
-              {activeReview.error_message && (
-                <span className="text-[11px] opacity-90">{activeReview.error_message}</span>
+      {activeReview?.status === 'failed' && (() => {
+        const isTransientBusy =
+          activeReview.error_code === 'provider_rate_limited' ||
+          activeReview.error_code === 'rate_limited' ||
+          activeReview.error_code === 'quota_reached';
+        const bannerTitle =
+          activeReview.error_code === 'provider_rate_limited' ||
+          activeReview.error_code === 'rate_limited'
+            ? 'Free AI providers are temporarily busy. Your document is safe and unchanged.'
+            : activeReview.error_code === 'quota_reached'
+              ? "Today's free AI request quota was reached. Your document is safe and unchanged."
+              : "AI analysis couldn't be completed. Your document is safe and unchanged.";
+        return (
+          <div className="rounded-lg border border-light-error/40 bg-light-error-container/50 p-3 flex flex-col gap-2">
+            <div className="flex items-start gap-2 text-light-on-error-container">
+              <CircleAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="text-[12px] font-body">
+                <strong className="block font-label">{bannerTitle}</strong>
+                {activeReview.error_message && (
+                  <span className="text-[11px] opacity-90 block">{activeReview.error_message}</span>
+                )}
+                {isTransientBusy && (
+                  <span className="text-[10px] opacity-80 block mt-0.5">
+                    You can retry in a moment or run Basic checks (no AI) without leaving the editor.
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {onRetryReview && (
+                <Button size="sm" variant="primary" onClick={() => onRetryReview(activeReview.id)}>
+                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Retry Analysis</span>
+                </Button>
               )}
+              <Button size="sm" variant="secondary" onClick={() => triggerStart('none')}>
+                Run Basic checks (no AI)
+              </Button>
             </div>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {onRetryReview && (
-              <Button size="sm" variant="primary" onClick={() => onRetryReview(activeReview.id)}>
-                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Retry Analysis</span>
-              </Button>
-            )}
-            <Button size="sm" variant="secondary" onClick={() => triggerStart('none')}>
-              Run Basic checks (no AI)
-            </Button>
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Partial Warning & Retry */}
       {activeReview?.status === 'partial' && (
@@ -543,24 +559,35 @@ export function AIReviewPanel({
 
       {/* F. AI Results Dashboard */}
       {hasCompletedResults && activeReview && (
-        <AIResultsDashboard
-          review={activeReview}
-          suggestions={computedSuggestions}
-          canAnalyzeSelectedText={Boolean(selectedBlockId)}
-          onReanalyze={() =>
-            triggerStart(preflight?.cloud_configured ? 'cloud_with_consent' : 'none')
-          }
-          onAnalyzeSelectedText={
-            selectedBlockId
-              ? () =>
-                  triggerStart(preflight?.cloud_configured ? 'cloud_with_consent' : 'none', {
-                    scopedToSelectedBlock: true,
-                  })
-              : undefined
-          }
-          onExportReport={onExportReport}
-          onClearReview={onClearReview}
-        />
+        <>
+          {activeReview.provider_used === 'openrouter' &&
+            preflight?.active_model &&
+            activeReview.model_id &&
+            activeReview.model_id !== preflight.active_model && (
+              <StatusBanner
+                tone="info"
+                message={`Completed with verified free fallback model ${activeReview.model_id} because ${preflight.active_model} was temporarily busy.`}
+              />
+            )}
+          <AIResultsDashboard
+            review={activeReview}
+            suggestions={computedSuggestions}
+            canAnalyzeSelectedText={Boolean(selectedBlockId)}
+            onReanalyze={() =>
+              triggerStart(preflight?.cloud_configured ? 'cloud_with_consent' : 'none')
+            }
+            onAnalyzeSelectedText={
+              selectedBlockId
+                ? () =>
+                    triggerStart(preflight?.cloud_configured ? 'cloud_with_consent' : 'none', {
+                      scopedToSelectedBlock: true,
+                    })
+                : undefined
+            }
+            onExportReport={onExportReport}
+            onClearReview={onClearReview}
+          />
+        </>
       )}
 
       {/* B. Document Overview (Real metadata only, never fabricated scores) */}

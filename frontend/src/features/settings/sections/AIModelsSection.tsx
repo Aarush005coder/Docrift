@@ -14,9 +14,11 @@ interface ConnectionTestResponse {
   provider: 'openrouter' | 'ollama';
   status: string;
   connection_state?: string;
+  category?: string;
   reason: string;
   configured_model?: string;
   returned_model?: string;
+  fallback_used?: boolean;
   pricing_verified_free?: boolean;
   installed_models?: string[];
   endpoint?: string;
@@ -263,7 +265,7 @@ export function AIModelsSection({
             tone={orTestResult.connection_state === 'connected' ? 'success' : 'warning'}
             message={`${(orTestResult.connection_state || orTestResult.status).toUpperCase()}: ${orTestResult.reason}${
               orTestResult.returned_model ? ` (Model: ${orTestResult.returned_model})` : ''
-            }`}
+            }${orTestResult.fallback_used ? ' [Verified Free Fallback]' : ''}`}
             onDismiss={() => setOrTestResult(null)}
           />
         )}

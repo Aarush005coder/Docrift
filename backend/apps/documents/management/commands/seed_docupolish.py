@@ -8,6 +8,7 @@ from django.core.management.base import BaseCommand
 
 from apps.ai.models import AIProviderConfiguration
 from apps.documents.models import DocumentTheme
+from providers.openrouter import APPROVED_FREE_MODELS, PRIMARY_OPENROUTER_MODEL
 
 PRESET_THEMES: list[dict[str, Any]] = [
     {
@@ -106,12 +107,8 @@ class Command(BaseCommand):
         AIProviderConfiguration.objects.update_or_create(
             provider_name="openrouter",
             defaults={
-                "active_model_id": "google/gemma-4-26b-a4b-it:free",
-                "allowlisted_models": [
-                    "google/gemma-4-26b-a4b-it:free",
-                    "nvidia/nemotron-3.5-super-vl:free",
-                    "nvidia/nemotron-3.5-lightning:free",
-                ],
+                "active_model_id": PRIMARY_OPENROUTER_MODEL,
+                "allowlisted_models": list(APPROVED_FREE_MODELS),
                 "daily_global_limit": 50,
                 "daily_per_user_limit": 15,
             },

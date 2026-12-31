@@ -25,6 +25,16 @@ env = environ.Env(
     OPENROUTER_ENABLED=(bool, False),
     OPENROUTER_BASE_URL=(str, "https://openrouter.ai/api/v1"),
     OPENROUTER_MODEL=(str, ""),
+    OPENROUTER_FALLBACK_MODELS=(
+        list,
+        [
+            "google/gemma-4-31b-it:free",
+            "z-ai/glm-5.3:free",
+            "prime-intellect/intellect-4:free",
+            "recursive/flint-v1.1:free",
+        ],
+    ),
+    OPENROUTER_MAX_RETRY_WAIT_SECONDS=(float, 4.0),
     OPENROUTER_NVIDIA_ALTERNATIVES_ENABLED=(bool, False),
     OPENROUTER_DAILY_GLOBAL_LIMIT=(int, 50),
     OPENROUTER_DAILY_USER_LIMIT=(int, 15),
@@ -237,9 +247,11 @@ OCR_PAGE_TIMEOUT_SECONDS = max(5, int(env("OCR_PAGE_TIMEOUT_SECONDS")))
 
 # AI Provider configuration (Cloud AI requires explicit user consent & free-only allowlist)
 OPENROUTER_ENABLED = env("OPENROUTER_ENABLED")
-OPENROUTER_API_KEY = env("OPENROUTER_API_KEY", default="")
-OPENROUTER_BASE_URL = env("OPENROUTER_BASE_URL")
-OPENROUTER_MODEL = env("OPENROUTER_MODEL")
+OPENROUTER_API_KEY = _clean_env_str(env("OPENROUTER_API_KEY", default=""))
+OPENROUTER_BASE_URL = _clean_env_str(env("OPENROUTER_BASE_URL")).rstrip("/") or "https://openrouter.ai/api/v1"
+OPENROUTER_MODEL = _clean_env_str(env("OPENROUTER_MODEL"))
+OPENROUTER_FALLBACK_MODELS = _clean_csv_items(list(env("OPENROUTER_FALLBACK_MODELS")))
+OPENROUTER_MAX_RETRY_WAIT_SECONDS = max(0.5, float(env("OPENROUTER_MAX_RETRY_WAIT_SECONDS")))
 OPENROUTER_NVIDIA_ALTERNATIVES_ENABLED = env("OPENROUTER_NVIDIA_ALTERNATIVES_ENABLED")
 OPENROUTER_DAILY_GLOBAL_LIMIT = env("OPENROUTER_DAILY_GLOBAL_LIMIT")
 OPENROUTER_DAILY_USER_LIMIT = env("OPENROUTER_DAILY_USER_LIMIT")

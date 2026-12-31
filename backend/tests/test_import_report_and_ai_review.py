@@ -11,6 +11,7 @@ import docx
 import httpx
 import pytest
 from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 
 from apps.accounts.models import ConsentRecord, User
@@ -671,4 +672,138 @@ def test_ai_review_error_mapping_grounding_and_consent_gate(settings: Any) -> No
         res = client.get(f"/api/documents/{doc.id}/ai-review/{ok.json()['review_id']}/").json()
         assert res["count"] == 1
         assert res["suggestions"][0]["block_id"] == p_block_id
+
+
+@pytest.mark.django_db
+@override_settings(
+    OPENROUTER_ENABLED=True,
+    OPENROUTER_API_KEY="sk-or-test-key",
+    OPENROUTER_MODEL="google/gemma-4-26b-a4b-it:free",
+    OPENROUTER_FALLBACK_MODELS=["google/gemma-4-31b-it:free"],
+    OPENROUTER_MAX_RETRY_WAIT_SECONDS=4.0,
+)
+def test_ai_review_automatic_free_fallback_when_primary_upstream_rate_limited(client):
+    cache.clear()
+    user = User.objects.create_user(email="aireviewfb@example.com", password="Password123!")
+    client.force_login(user)
+
+    AIProviderConfiguration.objects.update_or_create(
+        provider_name="openrouter",
+        defaults={
+            "is_enabled": True,
+            "active_model_id": "google/gemma-4-26b-a4b-it:free",
+            "allowlisted_models": [
+                "google/gemma-4-26b-a4b-it:free",
+                "google/gemma-4-31b-it:free",
+            ],
+        },
+    )
+    ConsentRecord.objects.create(
+        user=user,
+        consent_type="cloud_ai_processing",
+        provider_name="openrouter",
+        model_id="google/gemma-4-26b-a4b-it:free",
+        granted=True,
+    )
+
+    txt_content = b"Grid Integration Report\n\nBattery dispatch efficiency reached 89% across evening peak intervals."
+    up = client.post(
+        "/api/documents/upload/",
+        {
+            "file": SimpleUploadedFile("grid.txt", txt_content, content_type="text/plain"),
+            "title": "Grid Integration",
+            "education_level": "professional",
+        },
+    )
+    assert up.status_code == 201
+    doc_id = up.json()["document"]["id"]
+    doc = Document.objects.get(pk=doc_id)
+    latest_ver = doc.versions.order_by("-version_number").first()
+    assert latest_ver is not None
+    blocks = latest_ver.content_json["blocks"]
+    p_block_id = next(b["id"] for b in blocks if b["type"] == "paragraph")
+
+    models_catalog_resp = httpx.Response(
+        200,
+        json={
+            "data": [
+                {
+                    "id": "google/gemma-4-26b-a4b-it:free",
+                    "context_length": 16384,
+                    "pricing": {"prompt": "0", "completion": "0"},
+                    "supported_parameters": ["response_format"],
+                },
+                {
+                    "id": "google/gemma-4-31b-it:free",
+                    "context_length": 16384,
+                    "pricing": {"prompt": "0", "completion": "0"},
+                    "supported_parameters": ["response_format"],
+                },
+            ]
+        },
+        request=httpx.Request("GET", "https://openrouter.ai/api/v1/models"),
+    )
+
+    req = httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
+    upstream_429 = httpx.Response(
+        429,
+        headers={"Retry-After": "30"},
+        json={
+            "error": {
+                "code": 429,
+                "message": "Provider returned error",
+                "metadata": {"raw": "google/gemma-4-26b-a4b-it:free is temporarily rate-limited upstream"},
+            }
+        },
+        request=req,
+    )
+    chunk_ok = _fake_chat_resp(
+        {
+            "suggestions": [
+                {
+                    "block_id": p_block_id,
+                    "issue_type": "clarity",
+                    "priority": "medium",
+                    "change_type": "replace",
+                    "original_text": "Battery dispatch efficiency reached 89%",
+                    "suggested_text": "Battery dispatch efficiency reached 89% cleanly",
+                    "explanation": "Smoother wording",
+                }
+            ]
+        },
+        model="google/gemma-4-31b-it:free",
+    )
+    whole_ok = _fake_chat_resp(
+        {
+            "overall_assessment": "Concise technical summary.",
+            "good_points": ["Clear metric"],
+            "main_problems": [],
+            "top_recommendations": [],
+            "needs_more_info": [],
+            "suggestions": [],
+        },
+        model="google/gemma-4-31b-it:free",
+    )
+
+    with (
+        patch("services.ai_review.engine.httpx.get", return_value=models_catalog_resp),
+        patch("services.ai_review.engine.httpx.post", side_effect=[upstream_429, chunk_ok, whole_ok]) as mock_post,
+        patch("services.ai_review.engine.time.sleep") as mock_sleep,
+    ):
+        resp = client.post(
+            f"/api/documents/{doc_id}/ai-review/",
+            {"document_type": "technical", "focus": ["clarity"], "mode": "cloud_with_consent"},
+            content_type="application/json",
+        )
+        assert resp.status_code == 202
+        review_data = client.get(f"/api/documents/{doc_id}/ai-review/{resp.json()['review_id']}/").json()
+
+    assert review_data["review"]["status"] == "completed"
+    assert review_data["review"]["model_id"] == "google/gemma-4-31b-it:free"
+    assert review_data["count"] == 1
+    assert mock_sleep.call_count == 0
+    assert mock_post.call_count == 3
+    # Document content stays unchanged until explicit user approval
+    latest_ver.refresh_from_db()
+    assert latest_ver.content_json["blocks"] == blocks
 

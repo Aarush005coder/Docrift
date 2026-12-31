@@ -6,18 +6,27 @@ from unittest.mock import MagicMock, patch
 
 import httpx
 import pytest
+from django.core.cache import cache
 from django.core.management import call_command
 
 from apps.accounts.models import ConsentRecord, User
 from apps.ai.models import UsageRecord
+from apps.ai.settings_helpers import run_mapped_openrouter_test
 from providers.no_ai import NoAIProvider
 from providers.ollama import OllamaProvider
 from providers.openrouter import (
     APPROVED_FREE_MODELS,
+    FALLBACK_OPENROUTER_MODELS,
+    NVIDIA_ALTERNATIVE_MODELS,
     PRIMARY_OPENROUTER_MODEL,
+    OpenRouterErrorCategory,
     OpenRouterProvider,
     build_openrouter_payload,
+    classify_openrouter_http_error,
+    compute_retry_delay_seconds,
     extract_json_object,
+    is_model_on_cooldown,
+    resolve_free_candidate_models,
     verify_openrouter_model_is_free,
 )
 from schemas.document import DocumentBlockSchema
@@ -61,15 +70,17 @@ def test_openrouter_rejects_paid_and_non_allowlisted_models(settings: MagicMock)
     assert ok2 is False
     assert "allowlist" in reason2
 
-    ok3, reason3 = verify_openrouter_model_is_free("google/gemma-4-31b-it:free")
+    ok3, reason3 = verify_openrouter_model_is_free("qwen/qwen3-coder:free")
     assert ok3 is False
     assert "allowlist" in reason3
 
     assert APPROVED_FREE_MODELS == (
-        "google/gemma-4-26b-a4b-it:free",
-        "nvidia/nemotron-3.5-super-vl:free",
-        "nvidia/nemotron-3.5-lightning:free",
+        PRIMARY_OPENROUTER_MODEL,
+        *FALLBACK_OPENROUTER_MODELS,
+        *NVIDIA_ALTERNATIVE_MODELS,
     )
+    for model_id in APPROVED_FREE_MODELS:
+        assert model_id.endswith(":free")
 
 
 @pytest.mark.django_db
@@ -254,3 +265,256 @@ def test_gemma_parses_markdown_json_and_handles_http_errors(settings: MagicMock)
         patch("providers.openrouter.httpx.post", return_value=chat_ok),
     ):
         call_command("test_openrouter")
+
+
+def test_openrouter_error_classification_distinguishes_upstream_vs_daily_limit() -> None:
+    req = httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
+
+    upstream_429 = httpx.Response(
+        429,
+        json={
+            "error": {
+                "code": 429,
+                "message": "Provider returned error",
+                "metadata": {
+                    "raw": "google/gemma-4-26b-a4b-it:free is temporarily rate-limited upstream. Please retry shortly."
+                },
+            }
+        },
+        request=req,
+    )
+    cat, detail = classify_openrouter_http_error(upstream_429)
+    assert cat == OpenRouterErrorCategory.PROVIDER_RATE_LIMITED
+    assert "temporarily rate-limited upstream" in detail
+
+    daily_429 = httpx.Response(
+        429,
+        json={"error": {"code": 429, "message": "Rate limit exceeded: free-models-per-day quota reached."}},
+        request=req,
+    )
+    cat2, _ = classify_openrouter_http_error(daily_429)
+    assert cat2 == OpenRouterErrorCategory.OPENROUTER_DAILY_LIMIT_REACHED
+
+    rpm_429 = httpx.Response(
+        429,
+        json={"error": {"code": 429, "message": "Rate limit exceeded: free-models-per-min."}},
+        request=req,
+    )
+    cat3, _ = classify_openrouter_http_error(rpm_429)
+    assert cat3 == OpenRouterErrorCategory.OPENROUTER_REQUEST_RATE_LIMITED
+
+    auth_401 = httpx.Response(401, json={"error": {"message": "Invalid credentials"}}, request=req)
+    assert classify_openrouter_http_error(auth_401)[0] == OpenRouterErrorCategory.INVALID_API_KEY
+
+    credits_402 = httpx.Response(402, json={"error": {"message": "Insufficient credits"}}, request=req)
+    assert classify_openrouter_http_error(credits_402)[0] == OpenRouterErrorCategory.INSUFFICIENT_CREDITS
+
+    unavail_404 = httpx.Response(404, json={"error": {"message": "No endpoints found for model"}}, request=req)
+    assert classify_openrouter_http_error(unavail_404)[0] == OpenRouterErrorCategory.MODEL_UNAVAILABLE
+
+
+@pytest.mark.django_db
+def test_openrouter_retry_after_and_bounded_backoff(settings: MagicMock) -> None:
+    settings.OPENROUTER_MAX_RETRY_WAIT_SECONDS = 4.0
+    delay_small, exceeds_small = compute_retry_delay_seconds(0, "1")
+    assert exceeds_small is False
+    assert 0.5 <= delay_small <= 1.6
+
+    delay_huge, exceeds_huge = compute_retry_delay_seconds(0, "120")
+    assert exceeds_huge is True
+    assert delay_huge == 4.0
+
+    delay0, _ = compute_retry_delay_seconds(0, "")
+    delay1, _ = compute_retry_delay_seconds(1, "")
+    assert 0.45 <= delay0 <= 0.75
+    assert 0.85 <= delay1 <= 1.15
+    assert delay1 > delay0
+
+
+@pytest.mark.django_db
+def test_openrouter_payload_rejects_paid_fallbacks_and_caps_models_array() -> None:
+    msgs = [{"role": "user", "content": "Hello"}]
+    payload = build_openrouter_payload(
+        PRIMARY_OPENROUTER_MODEL,
+        msgs,
+        fallback_models=[
+            PRIMARY_OPENROUTER_MODEL,
+            "openai/gpt-4o",
+            "google/gemma-4-31b-it:free",
+            "z-ai/glm-5.3:free",
+            "prime-intellect/intellect-4:free",
+        ],
+    )
+    assert "models" in payload
+    assert len(payload["models"]) == 3
+    assert all(m.endswith(":free") and m in APPROVED_FREE_MODELS for m in payload["models"])
+    assert "openai/gpt-4o" not in payload["models"]
+    assert payload["provider"]["allow_fallbacks"] is False
+    assert payload["provider"]["data_collection"] == "deny"
+
+    # Candidate resolution excludes paid and excludes NVIDIA unless consented
+    cands = resolve_free_candidate_models(PRIMARY_OPENROUTER_MODEL, allow_nvidia=False)
+    assert "nvidia/nemotron-3.5-super-vl:free" not in cands
+    assert "google/gemma-4-31b-it:free" in cands
+
+
+@pytest.mark.django_db
+def test_openrouter_fallback_on_429_upstream_preserves_content(settings: MagicMock) -> None:
+    cache.clear()
+    settings.OPENROUTER_ENABLED = True
+    settings.OPENROUTER_API_KEY = "sk-or-test"
+    settings.OPENROUTER_MODEL = PRIMARY_OPENROUTER_MODEL
+    settings.OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+    settings.OPENROUTER_FALLBACK_MODELS = ["google/gemma-4-31b-it:free", "openai/gpt-4o"]
+    settings.OPENROUTER_MAX_RETRY_WAIT_SECONDS = 4.0
+
+    user = User.objects.create_user(email="fb@example.com", password="StrongPassword123!")
+    ConsentRecord.objects.create(user=user, consent_type="cloud_ai_processing", granted=True)
+
+    models_resp = MagicMock()
+    models_resp.json.return_value = {
+        "data": [
+            {"id": PRIMARY_OPENROUTER_MODEL, "pricing": {"prompt": "0", "completion": "0"}},
+            {"id": "google/gemma-4-31b-it:free", "pricing": {"prompt": "0", "completion": "0"}},
+            {"id": "openai/gpt-4o", "pricing": {"prompt": "0.005", "completion": "0.015"}},
+        ]
+    }
+    models_resp.raise_for_status.return_value = None
+
+    req = httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
+    upstream_429 = httpx.Response(
+        429,
+        headers={"Retry-After": "30"},  # exceeds 4.0s budget -> immediate fallback without sleeping
+        json={
+            "error": {
+                "code": 429,
+                "message": "Provider returned error",
+                "metadata": {"raw": "google/gemma-4-26b-a4b-it:free is temporarily rate-limited upstream"},
+            }
+        },
+        request=req,
+    )
+    fallback_ok_payload = (
+        '{"topic": "Operations", "summary": "Quarterly growth", "recommended_density": "balanced", '
+        '"heading_classifications": [{"block_id": "11111111-1111-1111-1111-111111111111", "suggested_level": 1}], '
+        '"education_recommendation": {"detected_level": "professional", "recommended_complexity": "balanced"}, '
+        '"suggestions": []}'
+    )
+    fallback_ok = httpx.Response(
+        200,
+        json={
+            "model": "google/gemma-4-31b-it:free",
+            "choices": [{"message": {"content": fallback_ok_payload}}],
+        },
+        request=req,
+    )
+
+    blocks = _sample_blocks()
+    orig_testing = getattr(settings, "TESTING", False)
+    settings.TESTING = False
+    try:
+        with (
+            patch("providers.openrouter.httpx.get", return_value=models_resp),
+            patch("providers.openrouter.httpx.post", side_effect=[upstream_429, fallback_ok]) as mock_post,
+            patch("providers.openrouter.time.sleep") as mock_sleep,
+        ):
+            res = OpenRouterProvider().analyze(blocks, allowed_visual_types=["chart"], extra={"user": user})
+
+        assert res.provider_used == "openrouter"
+        assert res.model_id == "google/gemma-4-31b-it:free"
+        assert res.fallback_triggered is True
+        assert res.metadata["fallback_used"] is True
+        assert mock_sleep.call_count == 0
+        assert mock_post.call_count == 2
+        assert is_model_on_cooldown(PRIMARY_OPENROUTER_MODEL) is True
+        # Paid model was never included in any request payload
+        for call in mock_post.call_args_list:
+            sent_json = call.kwargs["json"]
+            assert sent_json["model"].endswith(":free")
+            for m in sent_json.get("models", []):
+                assert m.endswith(":free") and m != "openai/gpt-4o"
+    finally:
+        settings.TESTING = orig_testing
+        cache.clear()
+
+
+@pytest.mark.django_db
+def test_openrouter_all_free_models_busy_falls_back_to_no_ai(settings: MagicMock) -> None:
+    cache.clear()
+    settings.OPENROUTER_ENABLED = True
+    settings.OPENROUTER_API_KEY = "sk-or-test"
+    settings.OPENROUTER_MODEL = PRIMARY_OPENROUTER_MODEL
+    settings.OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+    settings.OPENROUTER_FALLBACK_MODELS = ["google/gemma-4-31b-it:free"]
+
+    user = User.objects.create_user(email="busy@example.com", password="StrongPassword123!")
+    ConsentRecord.objects.create(user=user, consent_type="cloud_ai_processing", granted=True)
+
+    models_resp = MagicMock()
+    models_resp.json.return_value = {
+        "data": [
+            {"id": PRIMARY_OPENROUTER_MODEL, "pricing": {"prompt": "0", "completion": "0"}},
+            {"id": "google/gemma-4-31b-it:free", "pricing": {"prompt": "0", "completion": "0"}},
+        ]
+    }
+    models_resp.raise_for_status.return_value = None
+
+    req = httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
+    upstream_429 = httpx.Response(
+        429,
+        headers={"Retry-After": "15"},
+        json={"error": {"message": "Provider returned error (rate-limited upstream)"}},
+        request=req,
+    )
+
+    with (
+        patch("providers.openrouter.httpx.get", return_value=models_resp),
+        patch("providers.openrouter.httpx.post", return_value=upstream_429),
+    ):
+        res = OpenRouterProvider().analyze(_sample_blocks(), allowed_visual_types=["chart"], extra={"user": user})
+
+    assert res.provider_used == "no_ai"
+    assert res.fallback_triggered is True
+    assert "rate-limited" in res.notice.lower()
+
+
+@pytest.mark.django_db
+def test_settings_openrouter_test_maps_upstream_429_vs_daily_limit(settings: MagicMock) -> None:
+    settings.OPENROUTER_ENABLED = True
+    settings.OPENROUTER_API_KEY = "sk-or-test"
+    settings.OPENROUTER_MODEL = PRIMARY_OPENROUTER_MODEL
+    settings.OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
+    with patch(
+        "apps.ai.settings_helpers.run_openrouter_diagnostics",
+        return_value={
+            "status": "failed",
+            "configured_model": PRIMARY_OPENROUTER_MODEL,
+            "returned_model": "",
+            "pricing_verified_free": True,
+            "fallback_used": False,
+            "models_tried": [PRIMARY_OPENROUTER_MODEL],
+            "error_category": OpenRouterErrorCategory.PROVIDER_RATE_LIMITED,
+            "reason": "HTTP 429: Upstream capacity temporary limit",
+        },
+    ):
+        mapped = run_mapped_openrouter_test()
+        assert mapped["connection_state"] == "provider_rate_limited"
+        assert mapped["error_category"] == OpenRouterErrorCategory.PROVIDER_RATE_LIMITED
+
+    with patch(
+        "apps.ai.settings_helpers.run_openrouter_diagnostics",
+        return_value={
+            "status": "failed",
+            "configured_model": PRIMARY_OPENROUTER_MODEL,
+            "returned_model": "",
+            "pricing_verified_free": True,
+            "fallback_used": False,
+            "models_tried": [PRIMARY_OPENROUTER_MODEL],
+            "error_category": OpenRouterErrorCategory.OPENROUTER_DAILY_LIMIT_REACHED,
+            "reason": "HTTP 429: free-models-per-day exceeded",
+        },
+    ):
+        mapped_daily = run_mapped_openrouter_test()
+        assert mapped_daily["connection_state"] == "free_limit_reached"
+        assert mapped_daily["error_category"] == OpenRouterErrorCategory.OPENROUTER_DAILY_LIMIT_REACHED

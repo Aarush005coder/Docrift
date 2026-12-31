@@ -35,10 +35,15 @@ from providers.openrouter import (
     APPROVED_FREE_MODELS,
     MODEL_CAPABILITIES,
     PRIMARY_OPENROUTER_MODEL,
+    OpenRouterErrorCategory,
     build_openrouter_payload,
+    classify_openrouter_http_error,
+    compute_retry_delay_seconds,
     extract_json_object,
     is_model_zero_priced,
     is_nvidia_alternative,
+    mark_model_cooldown,
+    resolve_free_candidate_models,
 )
 from services.ai_review.no_ai_checks import (
     REVIEWABLE_BLOCK_TYPES,
@@ -73,9 +78,10 @@ _STUCK_RUNNING_SECONDS = 600
 ERROR_MESSAGES = {
     "disabled": "AI review isn't set up on this server.",
     "auth_failed": "The AI service couldn't be reached with the current settings.",
-    "quota_reached": "The free AI limit has been reached for now.",
+    "quota_reached": "Today's free AI quota has been reached for now.",
+    "provider_rate_limited": "Free AI providers are temporarily rate-limited upstream. Please retry in a moment.",
     "rate_limited": "The AI service is busy. Try again in a minute.",
-    "model_unavailable": "The selected AI model is unavailable right now.",
+    "model_unavailable": "No verified free AI model is available right now.",
     "network_timeout": "Couldn't reach the AI service.",
     "malformed_output": "The AI returned an answer Docrift couldn't use.",
     "worker_timeout": "The review hasn't started. Try again in a moment.",
@@ -100,7 +106,11 @@ def _disable_openrouter_model_in_config(model_id: str) -> None:
         cfg.save(update_fields=["pricing_verified_free", "updated_at"])
 
 
-def fetch_verified_openrouter_meta(model_id: str) -> VerifiedModelMeta:
+def fetch_verified_openrouter_meta(
+    model_id: str,
+    *,
+    disable_on_fail: bool = True,
+) -> VerifiedModelMeta:
     """Verify configured model is allowlisted, :free, and $0.00 priced via live metadata (briefly cached)."""
     clean_id = (model_id or "").strip()
     if not clean_id or not clean_id.endswith(":free") or clean_id not in APPROVED_FREE_MODELS:
@@ -132,7 +142,8 @@ def fetch_verified_openrouter_meta(model_id: str) -> VerifiedModelMeta:
         models = resp.json().get("data", [])
         match = next((m for m in models if m.get("id") == clean_id), None)
         if not match or not is_model_zero_priced(match):
-            _disable_openrouter_model_in_config(clean_id)
+            if disable_on_fail:
+                _disable_openrouter_model_in_config(clean_id)
             res = VerifiedModelMeta(
                 ok=False,
                 model_id=clean_id,
@@ -166,7 +177,8 @@ def fetch_verified_openrouter_meta(model_id: str) -> VerifiedModelMeta:
         cache.set(cache_key, res.__dict__, timeout=_META_CACHE_TTL_SEC)
         return res
     except Exception:
-        _disable_openrouter_model_in_config(clean_id)
+        if disable_on_fail:
+            _disable_openrouter_model_in_config(clean_id)
         return VerifiedModelMeta(
             ok=False,
             model_id=clean_id,
@@ -495,37 +507,42 @@ class OpenRouterCallResult:
     requests_made: int = 0
 
 
-def _map_http_error(status_code: int, retry_after: str = "") -> tuple[str, str]:
-    if status_code == 401:
+def _map_http_error(status_code: int, retry_after: str = "", category: str = "") -> tuple[str, str]:
+    if category == OpenRouterErrorCategory.INVALID_API_KEY or status_code == 401:
         return "auth_failed", ERROR_MESSAGES["auth_failed"]
-    if status_code == 402:
+    if category in {
+        OpenRouterErrorCategory.INSUFFICIENT_CREDITS,
+        OpenRouterErrorCategory.OPENROUTER_DAILY_LIMIT_REACHED,
+    } or status_code == 402:
         return "quota_reached", ERROR_MESSAGES["quota_reached"]
-    if status_code == 404:
-        return "model_unavailable", ERROR_MESSAGES["model_unavailable"]
-    if status_code == 429:
+    if category == OpenRouterErrorCategory.PROVIDER_RATE_LIMITED:
+        suffix = f" (Retry after {retry_after}s.)" if retry_after.isdigit() else ""
+        return "provider_rate_limited", ERROR_MESSAGES["provider_rate_limited"] + suffix
+    if category == OpenRouterErrorCategory.OPENROUTER_REQUEST_RATE_LIMITED or status_code == 429:
         suffix = f" (Retry after {retry_after}s.)" if retry_after.isdigit() else ""
         return "rate_limited", ERROR_MESSAGES["rate_limited"] + suffix
-    if status_code == 403:
+    if status_code in {403, 404} or category == OpenRouterErrorCategory.MODEL_UNAVAILABLE:
         return "model_unavailable", ERROR_MESSAGES["model_unavailable"]
     return "network_timeout", ERROR_MESSAGES["network_timeout"]
 
 
-def call_openrouter_review_json(
+def _build_review_payload(
     *,
     model_id: str,
     user_prompt: str,
     response_schema_cls: Any,
     meta: VerifiedModelMeta,
-    request_id: str = "",
-) -> OpenRouterCallResult:
-    """Execute one privacy-hardened OpenRouter call with bounded retries and at most one JSON repair retry."""
+    fallback_models: list[str] | None = None,
+) -> dict[str, Any]:
     messages = [
         {"role": "system", "content": REVIEW_SYSTEM_PROMPT},
         {"role": "user", "content": user_prompt},
     ]
-
-    # Respect live model capabilities
-    payload = build_openrouter_payload(model_id, messages)
+    payload = build_openrouter_payload(
+        model_id,
+        messages,
+        fallback_models=fallback_models,
+    )
     if meta.supports_json_schema:
         payload["response_format"] = {
             "type": "json_schema",
@@ -537,7 +554,19 @@ def call_openrouter_review_json(
         }
     elif not meta.supports_json_object:
         payload.pop("response_format", None)
+    return payload
 
+
+def call_openrouter_review_json(
+    *,
+    model_id: str,
+    user_prompt: str,
+    response_schema_cls: Any,
+    meta: VerifiedModelMeta,
+    fallback_candidates: list[VerifiedModelMeta] | None = None,
+    request_id: str = "",
+) -> OpenRouterCallResult:
+    """Execute OpenRouter review call with bounded backoff/jitter and automatic :free model fallback."""
     headers = {
         "Authorization": f"Bearer {settings.OPENROUTER_API_KEY}",
         "Content-Type": "application/json",
@@ -546,130 +575,146 @@ def call_openrouter_review_json(
     }
     url = f"{settings.OPENROUTER_BASE_URL.rstrip('/')}/chat/completions"
 
+    candidate_metas: list[VerifiedModelMeta] = [meta]
+    for fb_meta in fallback_candidates or []:
+        if fb_meta.ok and fb_meta.model_id != meta.model_id and fb_meta.model_id.endswith(":free"):
+            candidate_metas.append(fb_meta)
+
     requests_made = 0
-    max_attempts = 3  # 1 initial + up to 2 bounded transient retries
+    max_attempts_per_model = 2
     last_raw = ""
-    returned_model = model_id
+    last_err_code = "network_timeout"
+    last_err_msg = ERROR_MESSAGES["network_timeout"]
 
-    for attempt in range(max_attempts):
-        try:
-            requests_made += 1
-            resp = httpx.post(url, json=payload, headers=headers, timeout=35.0)
-        except (httpx.TimeoutException, httpx.NetworkError) as exc:
-            logger.warning("AI review transport error [%s] attempt=%s: %s", request_id, attempt + 1, type(exc).__name__)
-            if attempt < max_attempts - 1:
-                time.sleep(0.35 + random.uniform(0.05, 0.25))
-                continue
-            return OpenRouterCallResult(
-                ok=False,
-                error_code="network_timeout",
-                error_message=ERROR_MESSAGES["network_timeout"],
-                requests_made=requests_made,
-            )
+    for idx, cand_meta in enumerate(candidate_metas):
+        cand_id = cand_meta.model_id
+        remaining_ids = [m.model_id for m in candidate_metas[idx + 1 :]]
+        payload = _build_review_payload(
+            model_id=cand_id,
+            user_prompt=user_prompt,
+            response_schema_cls=response_schema_cls,
+            meta=cand_meta,
+            fallback_models=[cand_id, *remaining_ids] if remaining_ids else None,
+        )
+        returned_model = cand_id
 
-        if resp.status_code in (401, 402, 403, 404):
-            err_code, err_msg = _map_http_error(resp.status_code)
-            logger.warning("AI review provider error [%s] status=%s", request_id, resp.status_code)
-            if resp.status_code == 404:
-                _disable_openrouter_model_in_config(model_id)
-            return OpenRouterCallResult(
-                ok=False,
-                error_code=err_code,
-                error_message=err_msg,
-                requests_made=requests_made,
-            )
-
-        if resp.status_code == 429:
-            retry_after = str(resp.headers.get("Retry-After") or "").strip()
-            err_code, err_msg = _map_http_error(429, retry_after=retry_after)
-            logger.warning("AI review rate limited [%s] status=429", request_id)
-            return OpenRouterCallResult(
-                ok=False,
-                error_code=err_code,
-                error_message=err_msg,
-                requests_made=requests_made,
-            )
-
-        if resp.status_code >= 500:
-            logger.warning("AI review server error [%s] status=%s", request_id, resp.status_code)
-            if attempt < max_attempts - 1:
-                time.sleep(0.4 + random.uniform(0.05, 0.25))
-                continue
-            return OpenRouterCallResult(
-                ok=False,
-                error_code="network_timeout",
-                error_message=ERROR_MESSAGES["network_timeout"],
-                requests_made=requests_made,
-            )
-
-        if resp.status_code >= 400:
-            err_code, err_msg = _map_http_error(resp.status_code)
-            return OpenRouterCallResult(
-                ok=False,
-                error_code=err_code,
-                error_message=err_msg,
-                requests_made=requests_made,
-            )
-
-        try:
-            data = resp.json()
-            returned_model = str(data.get("model") or model_id)
-            if returned_model and ":" in returned_model and not returned_model.endswith(":free"):
-                _disable_openrouter_model_in_config(model_id)
-                return OpenRouterCallResult(
-                    ok=False,
-                    error_code="model_unavailable",
-                    error_message=ERROR_MESSAGES["model_unavailable"],
-                    requests_made=requests_made,
-                )
-            last_raw = str(data["choices"][0]["message"]["content"] or "")
-            parsed_dict = extract_json_object(last_raw)
-            validated = response_schema_cls.model_validate(parsed_dict)
-            return OpenRouterCallResult(
-                ok=True,
-                parsed_json=validated.model_dump(),
-                returned_model=returned_model,
-                requests_made=requests_made,
-            )
-        except (ValueError, KeyError, IndexError, ValidationError):
-            # At most one repair retry for malformed JSON
-            repair_payload = dict(payload)
-            repair_payload["messages"] = [
-                {"role": "system", "content": REVIEW_SYSTEM_PROMPT},
-                {"role": "user", "content": user_prompt},
-                {"role": "assistant", "content": last_raw[:2000]},
-                {
-                    "role": "user",
-                    "content": "Return ONLY a valid JSON object matching the exact requested keys without markdown prose.",
-                },
-            ]
+        for attempt in range(max_attempts_per_model):
             try:
                 requests_made += 1
-                rep_resp = httpx.post(url, json=repair_payload, headers=headers, timeout=35.0)
-                if rep_resp.status_code == 200:
-                    rep_data = rep_resp.json()
-                    rep_raw = str(rep_data["choices"][0]["message"]["content"] or "")
-                    parsed_dict = extract_json_object(rep_raw)
-                    validated = response_schema_cls.model_validate(parsed_dict)
+                resp = httpx.post(url, json=payload, headers=headers, timeout=35.0)
+            except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                logger.warning(
+                    "AI review transport error [%s] model=%s attempt=%s: %s",
+                    request_id,
+                    cand_id,
+                    attempt + 1,
+                    type(exc).__name__,
+                )
+                last_err_code = "network_timeout"
+                last_err_msg = ERROR_MESSAGES["network_timeout"]
+                if attempt < max_attempts_per_model - 1:
+                    delay, _ = compute_retry_delay_seconds(attempt)
+                    time.sleep(delay)
+                    continue
+                break
+
+            if resp.status_code >= 400:
+                category, _ = classify_openrouter_http_error(resp)
+                retry_after = str(resp.headers.get("Retry-After") or "").strip()
+                err_code, err_msg = _map_http_error(resp.status_code, retry_after=retry_after, category=category)
+                last_err_code, last_err_msg = err_code, err_msg
+                logger.warning(
+                    "AI review provider error [%s] model=%s status=%s category=%s",
+                    request_id,
+                    cand_id,
+                    resp.status_code,
+                    category,
+                )
+
+                if category in {
+                    OpenRouterErrorCategory.INVALID_API_KEY,
+                    OpenRouterErrorCategory.INSUFFICIENT_CREDITS,
+                    OpenRouterErrorCategory.OPENROUTER_DAILY_LIMIT_REACHED,
+                }:
                     return OpenRouterCallResult(
-                        ok=True,
-                        parsed_json=validated.model_dump(),
-                        returned_model=str(rep_data.get("model") or returned_model),
+                        ok=False,
+                        error_code=err_code,
+                        error_message=err_msg,
                         requests_made=requests_made,
                     )
-            except Exception:
-                pass
-            return OpenRouterCallResult(
-                ok=False,
-                error_code="malformed_output",
-                error_message=ERROR_MESSAGES["malformed_output"],
-                requests_made=requests_made,
-            )
+
+                if resp.status_code == 404:
+                    _disable_openrouter_model_in_config(cand_id)
+                    break
+
+                if resp.status_code == 429 or resp.status_code >= 500:
+                    delay, exceeds_budget = compute_retry_delay_seconds(attempt, retry_after)
+                    mark_model_cooldown(cand_id, seconds=delay)
+                    if attempt < max_attempts_per_model - 1 and not exceeds_budget:
+                        time.sleep(delay)
+                        continue
+                    break
+
+                break
+
+            try:
+                data = resp.json()
+                returned_model = str(data.get("model") or cand_id).strip()
+                if returned_model and (
+                    not returned_model.endswith(":free") or returned_model not in APPROVED_FREE_MODELS
+                ):
+                    _disable_openrouter_model_in_config(cand_id)
+                    last_err_code = "model_unavailable"
+                    last_err_msg = ERROR_MESSAGES["model_unavailable"]
+                    break
+
+                last_raw = str(data["choices"][0]["message"]["content"] or "")
+                parsed_dict = extract_json_object(last_raw)
+                validated = response_schema_cls.model_validate(parsed_dict)
+                return OpenRouterCallResult(
+                    ok=True,
+                    parsed_json=validated.model_dump(),
+                    returned_model=returned_model,
+                    requests_made=requests_made,
+                )
+            except (ValueError, KeyError, IndexError, ValidationError):
+                # At most one repair retry for malformed JSON on same candidate
+                repair_payload = dict(payload)
+                repair_payload["messages"] = [
+                    {"role": "system", "content": REVIEW_SYSTEM_PROMPT},
+                    {"role": "user", "content": user_prompt},
+                    {"role": "assistant", "content": last_raw[:2000]},
+                    {
+                        "role": "user",
+                        "content": "Return ONLY a valid JSON object matching the exact requested keys without markdown prose.",
+                    },
+                ]
+                try:
+                    requests_made += 1
+                    rep_resp = httpx.post(url, json=repair_payload, headers=headers, timeout=35.0)
+                    if rep_resp.status_code == 200:
+                        rep_data = rep_resp.json()
+                        rep_model = str(rep_data.get("model") or returned_model).strip()
+                        if rep_model.endswith(":free") and rep_model in APPROVED_FREE_MODELS:
+                            rep_raw = str(rep_data["choices"][0]["message"]["content"] or "")
+                            parsed_dict = extract_json_object(rep_raw)
+                            validated = response_schema_cls.model_validate(parsed_dict)
+                            return OpenRouterCallResult(
+                                ok=True,
+                                parsed_json=validated.model_dump(),
+                                returned_model=rep_model,
+                                requests_made=requests_made,
+                            )
+                except Exception:
+                    pass
+                last_err_code = "malformed_output"
+                last_err_msg = ERROR_MESSAGES["malformed_output"]
+                break
 
     return OpenRouterCallResult(
         ok=False,
-        error_code="network_timeout",
-        error_message=ERROR_MESSAGES["network_timeout"],
+        error_code=last_err_code,
+        error_message=last_err_msg,
         requests_made=requests_made,
     )
 
@@ -857,10 +902,37 @@ def _execute_ai_review_job_inner(review: AIReview) -> None:
         _fail_review(review, "consent_required", "Explicit consent is required before sending text to cloud AI.")
         return
 
-    meta = fetch_verified_openrouter_meta(model_id)
-    if not meta.ok:
-        _fail_review(review, meta.error_code or "model_unavailable", meta.error_message or ERROR_MESSAGES["model_unavailable"])
+    allow_nvidia = bool(getattr(settings, "OPENROUTER_NVIDIA_ALTERNATIVES_ENABLED", False))
+    if allow_nvidia:
+        nv_consent = (
+            ConsentRecord.objects.filter(user=user, consent_type="cloud_ai_nvidia_data_notice")
+            .order_by("-granted_at")
+            .first()
+        )
+        allow_nvidia = bool(nv_consent and nv_consent.granted and nv_consent.revoked_at is None)
+
+    candidate_ids = resolve_free_candidate_models(model_id, allow_nvidia=allow_nvidia)
+    verified_candidates: list[VerifiedModelMeta] = []
+    first_failed_meta: VerifiedModelMeta | None = None
+    for idx, cand_id in enumerate(candidate_ids):
+        cand_meta = fetch_verified_openrouter_meta(cand_id, disable_on_fail=(idx == 0))
+        if cand_meta.ok:
+            verified_candidates.append(cand_meta)
+        elif first_failed_meta is None:
+            first_failed_meta = cand_meta
+
+    if not verified_candidates:
+        failed_meta = first_failed_meta or VerifiedModelMeta(ok=False, model_id=model_id)
+        _fail_review(
+            review,
+            failed_meta.error_code or "model_unavailable",
+            failed_meta.error_message or ERROR_MESSAGES["model_unavailable"],
+        )
         return
+
+    meta = verified_candidates[0]
+    model_id = meta.model_id
+    fallback_metas = verified_candidates[1:]
 
     plan = build_review_chunks(
         blocks,
@@ -1001,15 +1073,23 @@ def _execute_ai_review_job_inner(review: AIReview) -> None:
             user_prompt=prompt,
             response_schema_cls=ChunkReviewResponseSchema,
             meta=meta,
+            fallback_candidates=fallback_metas,
             request_id=review.request_id,
         )
+        used_model = call_res.returned_model or model_id
         total_reqs += call_res.requests_made
-        _record_usage(user, doc, model_id, review.content_hash, call_res)
+        _record_usage(user, doc, used_model, review.content_hash, call_res)
 
         if not call_res.ok:
             failed_chunks.append({"chunk_index": chunk_idx, "reason": call_res.error_message})
             last_err_code, last_err_msg = call_res.error_code, call_res.error_message
-            if call_res.error_code in {"auth_failed", "quota_reached", "rate_limited", "model_unavailable"}:
+            if call_res.error_code in {
+                "auth_failed",
+                "quota_reached",
+                "provider_rate_limited",
+                "rate_limited",
+                "model_unavailable",
+            }:
                 break
             continue
 
@@ -1062,10 +1142,11 @@ def _execute_ai_review_job_inner(review: AIReview) -> None:
             user_prompt=whole_prompt,
             response_schema_cls=WholeDocReviewResponseSchema,
             meta=meta,
+            fallback_candidates=fallback_metas,
             request_id=review.request_id,
         )
         total_reqs += whole_res.requests_made
-        _record_usage(user, doc, model_id, review.content_hash, whole_res)
+        _record_usage(user, doc, whole_res.returned_model or model_id, review.content_hash, whole_res)
         if whole_res.ok:
             overall_assessment = str(whole_res.parsed_json.get("overall_assessment") or "").strip()
             assessment_insights = {
@@ -1158,10 +1239,8 @@ def _record_usage(user: User, doc: Document, model_id: str, content_hash: str, r
         return
     status_choice = UsageRecord.Status.SUCCESS
     if not res.ok:
-        if res.error_code == "rate_limited":
+        if res.error_code in {"rate_limited", "provider_rate_limited", "quota_reached"}:
             status_choice = UsageRecord.Status.RATE_LIMITED
-        elif res.error_code == "model_unavailable":
-            status_choice = UsageRecord.Status.ERROR
         else:
             status_choice = UsageRecord.Status.ERROR
     UsageRecord.objects.create(
