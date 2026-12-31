@@ -1,6 +1,6 @@
 <div align="center">
   <img src="assets/docrift-logo.webp" alt="Docrift logo" width="150" />
-
+  
   # Docrift
 
   ### Better structure. Clearer documents. Smoother workflow.
