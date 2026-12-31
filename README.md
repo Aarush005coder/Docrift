@@ -1,27 +1,3 @@
-<div align="center">
-  <img src="assets/docrift-logo.webp" alt="Docrift logo" width="150" />
-  <h1>Docrift</h1>
-  <p><strong>Turn documents into polished, structured, ready-to-share work.</strong></p>
-  <p>An AI-assisted document workspace for uploading, improving, editing, and exporting documents.</p>
-
-  <p>
-    <a href="https://docrift-frontend-git-main-aarush01.vercel.app/"><strong>Open Docrift</strong></a>
-    &nbsp;·&nbsp;
-    <a href="https://docrift-api-jy6v.onrender.com/api/health/">API Health</a>
-  </p>
-
-  <p>
-    <a href="https://docrift-frontend-git-main-aarush01.vercel.app/">
-      <img src="https://img.shields.io/badge/Frontend-Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white" alt="Frontend hosted on Vercel" />
-    </a>
-    <a href="https://docrift-api-jy6v.onrender.com/">
-      <img src="https://img.shields.io/badge/Backend-Render-46E3B7?style=for-the-badge&logo=render&logoColor=111111" alt="Backend hosted on Render" />
-    </a>
-    <a href="https://supabase.com/">
-      <img src="https://img.shields.io/badge/Database%20%26%20Storage-Supabase-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white" alt="Supabase" />
-    </a>
-  </p>
-=======
 <a id="top"></a>
 
 <div align="center">
