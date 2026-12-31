@@ -3,10 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <!-- Favicon -->
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="shortcut icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/favicon.png" />
-    <title>Docrift — Turn ordinary documents into beautiful documents</title>
+
+    <!-- Google Search Console Verification -->
+    <meta
+      name="google-site-verification"
+      content="googled2d4570ed28f1a35.html"
+    />
+
+    <!-- SEO -->
+    <title>Docrift — Turn Ordinary Documents into Beautiful Documents</title>
+    <meta
+      name="description"
+      content="Docrift is an all-in-one document workspace to create, edit, enhance and format professional documents using intuitive manual editing and AI-powered tools."
+    />
+
+    <!-- Theme initialization -->
     <script>
       (function () {
         try {
@@ -16,16 +32,16 @@
             (m === 'system' &&
               window.matchMedia &&
               window.matchMedia('(prefers-color-scheme: dark)').matches);
+
           if (dark) document.documentElement.classList.add('dark');
           else document.documentElement.classList.remove('dark');
+
           document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
         } catch (e) {}
       })();
     </script>
-    <head>
-      <meta name="google-site-verification" content="googled2d4570ed28f1a35.html" />
-    </head>
   </head>
+
   <body class="bg-light-surface text-light-on-surface font-body antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
