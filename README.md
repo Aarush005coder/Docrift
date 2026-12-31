@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 <div align="center">
   <img src="assets/docrift-logo.webp" alt="Docrift logo" width="150" />
   <h1>Docrift</h1>
@@ -59,12 +58,10 @@ An AI-assisted document workspace for uploading, improving, editing, and exporti
 **[Deployment](#deployment)** ·
 **[Troubleshooting](#troubleshooting)**
 
->>>>>>> 5eaa7ff (docs: upgrade README and add logo)
 </div>
 
 ---
 
-<<<<<<< HEAD
 ## About Docrift
 
 **Docrift** is an AI-assisted document enhancement platform built to make document preparation easier and more consistent. It brings document upload, content extraction, AI-assisted improvement, editing, and export workflows into one workspace.
