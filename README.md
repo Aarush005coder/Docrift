@@ -52,7 +52,6 @@ Instead of moving between several tools to clean up a document, Docrift aims to 
 flowchart LR
     A[Upload] --> B[Extract] --> C[Enhance with AI] --> D[Review and Edit] --> E[Export PDF / DOCX]
 ```
->>>>>>> 5eaa7ff (docs: upgrade README and add logo)
 
 ### Live applications
 
@@ -158,13 +157,11 @@ flowchart LR
 | **Integrations** | OpenRouter (AI), Brevo (email) |
 | **Document processing** | python-docx, LibreOffice, Tesseract OCR, Mermaid |
 | **Hosting** | Vercel (frontend), Render (backend) |
->>>>>>> 5eaa7ff (docs: upgrade README and add logo)
 
 ---
 
 ## Architecture
 
-<<<<<<< HEAD
 ```mermaid
 flowchart TB
     U[User] --> FE[Docrift Frontend\nReact + TypeScript + Vite]
@@ -267,7 +264,6 @@ sequenceDiagram
 - Git
 - PostgreSQL, or the project's supported local SQLite configuration
 - LibreOffice and Tesseract (to test conversion and OCR locally)
->>>>>>> 5eaa7ff (docs: upgrade README and add logo)
 
 ### 1. Clone the repository
 
@@ -276,11 +272,9 @@ git clone <YOUR_GITHUB_REPOSITORY_URL>
 cd Docrift
 ```
 
-<<<<<<< HEAD
 ### 2. Start the backend
 =======
 ### 2. Start the backend (Windows PowerShell)
->>>>>>> 5eaa7ff (docs: upgrade README and add logo)
 
 ```powershell
 cd backend
@@ -289,13 +283,11 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-<<<<<<< HEAD
 Create your local environment file using the repository's example template. Do not commit `.env` files or real credentials.
 
 Run database migrations and start Django:
 =======
 Create your local `.env` file from the repository's example template, then run:
->>>>>>> 5eaa7ff (docs: upgrade README and add logo)
 
 ```powershell
 python manage.py migrate
@@ -303,7 +295,6 @@ python manage.py check
 python manage.py runserver
 ```
 
-<<<<<<< HEAD
 The backend is typically available at `http://127.0.0.1:8000`.
 
 ### 3. Start the frontend
@@ -349,7 +340,6 @@ Add the API address to your local Vite environment file:
 VITE_API_BASE_URL=http://127.0.0.1:8000
 ```
 
-<<<<<<< HEAD
 Then start the Vite development server:
 
 ```powershell
@@ -438,7 +428,6 @@ npm run dev
 
 <details>
 <summary><b>Example backend <code>.env</code></b></summary>
->>>>>>> 5eaa7ff (docs: upgrade README and add logo)
 
 ```env
 DJANGO_DEBUG=false
@@ -470,13 +459,11 @@ OPENROUTER_API_KEY=<openrouter-api-key>
 </details>
 
 **Frontend (production):**
->>>>>>> 5eaa7ff (docs: upgrade README and add logo)
 
 ```env
 VITE_API_BASE_URL=https://docrift-api-jy6v.onrender.com
 ```
 
-<<<<<<< HEAD
 For local development, use the local backend URL instead.
 
 ---
@@ -502,7 +489,6 @@ Run targeted test modules when debugging a specific workflow, for example:
 | Frontend | `npm run typecheck`, `npx vitest run`, `npm run build` |
 
 Run targeted backend tests while debugging:
->>>>>>> 5eaa7ff (docs: upgrade README and add logo)
 
 ```bash
 python -m pytest tests/test_exports.py tests/test_auth_ownership.py tests/test_health.py -v
@@ -565,7 +551,6 @@ Mock external services in tests unless you're deliberately running a live integr
 - [ ] Supabase bucket and S3 credentials verified
 - [ ] Brevo sender verified and API key authorized
 - [ ] Free-tier limits and cold starts considered
->>>>>>> 5eaa7ff (docs: upgrade README and add logo)
 
 ---
 
@@ -589,13 +574,11 @@ Backend health endpoint: [`/api/health/`](https://docrift-api-jy6v.onrender.com/
 | Export returns `not_authenticated` | Session, cookie settings, CORS credentials, CSRF configuration |
 | Content update returns HTTP 409 | Response body and document version handling. Don't overwrite newer edits blindly |
 | Health endpoint reports degraded | Individual database, queue, storage, and capability checks |
->>>>>>> 5eaa7ff (docs: upgrade README and add logo)
 
 ---
 
 ## Security
 
-<<<<<<< HEAD
 - Keep all provider credentials and private storage keys on the server.
 - Do not commit `.env` files or real secrets.
 - Use verified transactional email senders.
@@ -640,12 +623,10 @@ Contributions, bug reports, and suggestions are welcome.
 ## License
 
 No license has been specified yet. All rights are reserved by the author unless a `LICENSE` file is added.
->>>>>>> 5eaa7ff (docs: upgrade README and add logo)
 
 ---
 
 <div align="center">
-<<<<<<< HEAD
   <img src="assets/docrift-logo.webp" alt="Docrift" width="72" />
   <p><strong>Docrift</strong> · Better structure. Clearer documents. Smoother workflow.</p>
   <p><a href="https://docrift-frontend-git-main-aarush01.vercel.app/">Open the application</a></p>
@@ -657,5 +638,4 @@ No license has been specified yet. All rights are reserved by the author unless 
 
 [Open the application](https://docrift-frontend-git-main-aarush01.vercel.app/) · [Back to top](#top)
 
->>>>>>> 5eaa7ff (docs: upgrade README and add logo)
 </div>
