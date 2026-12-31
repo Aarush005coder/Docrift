@@ -42,7 +42,7 @@ import {
   paginateDocumentBlocks,
   resolvePageGeometryPx,
 } from '../features/formatting/pageLayout';
-import { apiRequest, ApiError, resolveApiUrl } from '../services/apiClient';
+import { apiDownloadBlob, apiRequest, ApiError, resolveApiUrl } from '../services/apiClient';
 import { useEditorStore } from '../store/editorStore';
 import type {
   DocumentBlock,
@@ -125,11 +125,12 @@ function resolveDocSettings(doc: DocumentSummary | undefined): DocumentFormattin
 
 export function ExportPage() {
   const { id } = useParams<{ id: string }>();
-  const { user, logout } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
   const queryClient = useQueryClient();
   const centerScrollRef = useRef<HTMLDivElement>(null);
 
   const [activeJob, setActiveJob] = useState<ExportJob | null>(null);
+  const [downloadingJobId, setDownloadingJobId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activePage, setActivePage] = useState<number>(1);
   const [rightSidebarOpen, setRightSidebarOpen] = useState<boolean>(readInitialSidebarState);
@@ -408,6 +409,32 @@ export function ExportPage() {
       setErrorMsg(err instanceof ApiError ? err.message : 'Export failed. Please try again.');
     },
   });
+
+  const handleDownloadExport = useCallback(
+    async (job: ExportJob) => {
+      if (!job.download_url) return;
+      setErrorMsg(null);
+      setDownloadingJobId(job.id);
+      try {
+        await apiDownloadBlob(
+          job.download_url,
+          job.output_filename || `document.${job.export_format}`,
+        );
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 401 || err.code === 'not_authenticated')) {
+          await refreshUser().catch(() => {});
+        }
+        setErrorMsg(
+          err instanceof ApiError
+            ? err.message
+            : 'Unable to download exported file. Please try again.',
+        );
+      } finally {
+        setDownloadingJobId(null);
+      }
+    },
+    [refreshUser],
+  );
 
   const exportStatusQuery = useQuery<ExportJob>({
     queryKey: ['export-status', activeJob?.id],
@@ -1985,6 +2012,8 @@ export function ExportPage() {
               errorMsg={errorMsg}
               onDismissError={() => setErrorMsg(null)}
               onExport={(fmt) => exportMutation.mutate(fmt)}
+              onDownloadExport={handleDownloadExport}
+              downloadingJobId={downloadingJobId}
               activeJob={activeJob}
               warnings={warnings}
               chartFlowCount={chartFlowCount}

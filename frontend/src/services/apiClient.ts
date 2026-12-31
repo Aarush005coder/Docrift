@@ -153,6 +153,105 @@ export async function apiRequest<T>(
   return data as T;
 }
 
+export function extractFilenameFromDisposition(
+  headerValue: string | null | undefined,
+  fallback: string,
+): string {
+  if (!headerValue) return fallback;
+  const utfMatch = headerValue.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utfMatch?.[1]) {
+    try {
+      const decoded = decodeURIComponent(utfMatch[1].trim().replace(/^["']|["']$/g, ''));
+      if (decoded) return decoded;
+    } catch {
+      // fall back below
+    }
+  }
+  const plainMatch = headerValue.match(/filename="?([^";]+)"?/i);
+  if (plainMatch?.[1]?.trim()) {
+    return plainMatch[1].trim();
+  }
+  return fallback;
+}
+
+export async function apiDownloadBlob(
+  path: string,
+  fallbackFilename: string,
+): Promise<{ filename: string; size: number }> {
+  const response = await fetch(resolveApiUrl(path), {
+    method: 'GET',
+    credentials: 'include',
+    headers: {
+      Accept:
+        'application/pdf, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/octet-stream, application/json',
+    },
+  });
+  captureCsrfFromHeaders(response.headers);
+
+  if (!response.ok) {
+    const contentType = response.headers.get('content-type') || '';
+    const data = contentType.includes('application/json')
+      ? await response.json().catch(() => null)
+      : null;
+    const code = (typeof data?.code === 'string' && data.code) || 'download_failed';
+    let message =
+      (typeof data?.message === 'string' && data.message) ||
+      'Export download could not be completed. Please try again.';
+
+    if (response.status === 401 || code === 'not_authenticated') {
+      message =
+        'Your session is missing or expired. Please sign in again and retry the download.';
+    } else if (response.status === 403 && code !== 'not_authenticated') {
+      message =
+        (typeof data?.message === 'string' && data.message) ||
+        'You do not have permission to download this exported file.';
+    } else if (response.status === 404) {
+      message =
+        (typeof data?.message === 'string' && data.message) ||
+        'This exported file was not found. Please export the document again.';
+    }
+
+    throw new ApiError(
+      message,
+      code,
+      response.status,
+      (typeof data?.details === 'object' && data.details !== null
+        ? (data.details as Record<string, unknown>)
+        : {}) || {},
+      (typeof data?.request_id === 'string' && data.request_id) || '',
+    );
+  }
+
+  const blob = await response.blob();
+  if (!blob || blob.size === 0) {
+    throw new ApiError(
+      'Downloaded export file was empty. Please export the document again.',
+      'empty_download',
+      502,
+    );
+  }
+
+  const filename = extractFilenameFromDisposition(
+    response.headers.get('Content-Disposition'),
+    fallbackFilename,
+  );
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = filename;
+    anchor.rel = 'noopener';
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+
+  return { filename, size: blob.size };
+}
+
 export async function apiUploadWithProgress<T>(
   path: string,
   formData: FormData,

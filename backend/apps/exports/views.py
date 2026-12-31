@@ -6,7 +6,7 @@ import io
 import logging
 import zipfile
 
-from django.http import FileResponse, Http404
+from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from huey.contrib.djhuey import task
@@ -37,7 +37,6 @@ from services.storage import (
     generate_signed_download_url,
     open_storage_file,
     sanitize_filename,
-    storage_exists,
     write_bytes,
 )
 
@@ -251,29 +250,46 @@ class ExportDownloadView(APIView):
         job = get_object_or_404(ExportJob, pk=export_id)
         self.check_object_permissions(request, job)
         if job.status != ExportJob.Status.COMPLETED or not job.output_storage_key:
-            raise DocuPolishError("Export file is not ready yet.", code="export_not_ready")
-        if not storage_exists(job.output_storage_key):
-            raise Http404("Exported file missing.")
+            raise DocuPolishError(
+                "Export file is not ready yet.",
+                code="export_not_ready",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
 
         mime = (
             "application/pdf"
             if job.export_format == ExportJob.Format.PDF
             else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         )
+        safe_filename = sanitize_filename(
+            job.output_filename or f"export.{job.export_format}",
+            fallback=f"export.{job.export_format}",
+        )
+
+        try:
+            stream = open_storage_file(job.output_storage_key)
+        except FileNotFoundError as exc:
+            raise DocuPolishError(
+                "Exported file was not found in storage. Please export the document again.",
+                code="export_file_missing",
+                status_code=status.HTTP_404_NOT_FOUND,
+            ) from exc
+
         if request.query_params.get("redirect") == "1":
             signed = generate_signed_download_url(
                 job.output_storage_key,
-                filename=job.output_filename or f"export.{job.export_format}",
+                filename=safe_filename,
                 content_type=mime,
             )
             if signed:
                 return HttpResponseRedirect(signed)
 
         resp = FileResponse(
-            open_storage_file(job.output_storage_key),
+            stream,
             as_attachment=True,
-            filename=job.output_filename or f"export.{job.export_format}",
+            filename=safe_filename,
             content_type=mime,
         )
         resp["X-Content-Type-Options"] = "nosniff"
+        resp["Cache-Control"] = "private, no-store"
         return resp

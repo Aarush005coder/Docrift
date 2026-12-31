@@ -272,8 +272,8 @@ def read_bytes(storage_key: str) -> bytes:
                 if err_code in {"NoSuchKey", "404", "NotFound"} or http_status == 404:
                     raise FileNotFoundError(norm_key) from exc
                 raise _classify_s3_error(exc, operation="get_object") from exc
-            logger.warning("Missing or unreadable object key %s: %s", norm_key, type(exc).__name__)
-            raise FileNotFoundError(norm_key) from exc
+            logger.warning("Failed reading object key %s from Supabase storage (%s)", norm_key, type(exc).__name__)
+            raise _classify_s3_error(exc, operation="get_object") from exc
 
     path = get_storage_path(norm_key)
     if not path.exists():

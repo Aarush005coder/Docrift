@@ -38,7 +38,7 @@ import {
 } from 'lucide-react';
 import { Badge, Button, StatusBanner } from '../common/StitchPrimitives';
 import { getVisualStatusInfo, getVisualTypeLabel } from './VisualInspectModal';
-import { resolveApiUrl } from '../../services/apiClient';
+import { apiDownloadBlob, ApiError } from '../../services/apiClient';
 import {
   DOCUMENT_FONTS,
   FONT_SIZE_PRESETS,
@@ -145,6 +145,8 @@ export interface ExportFormattingSidebarProps {
   errorMsg: string | null;
   onDismissError: () => void;
   onExport: (format: 'pdf' | 'docx') => void;
+  onDownloadExport?: (job: ExportJob) => void | Promise<void>;
+  downloadingJobId?: string | null;
   activeJob: ExportJob | null;
   warnings: ChecklistWarning[];
   chartFlowCount: number;
@@ -248,6 +250,8 @@ export function ExportFormattingSidebar(props: ExportFormattingSidebarProps) {
     errorMsg,
     onDismissError,
     onExport,
+    onDownloadExport,
+    downloadingJobId = null,
     activeJob,
     warnings,
     chartFlowCount,
@@ -279,6 +283,34 @@ export function ExportFormattingSidebar(props: ExportFormattingSidebarProps) {
       failed,
     };
   }, [visualBlocks]);
+
+  const [localDownloadError, setLocalDownloadError] = useState<string | null>(null);
+  const [localDownloadingId, setLocalDownloadingId] = useState<string | null>(null);
+
+  const effectiveDownloadingId = downloadingJobId || localDownloadingId;
+  const effectiveErrorMsg = errorMsg || localDownloadError;
+
+  const triggerDownload = async (job: ExportJob) => {
+    if (!job.download_url) return;
+    setLocalDownloadError(null);
+    if (onDownloadExport) {
+      await onDownloadExport(job);
+      return;
+    }
+    setLocalDownloadingId(job.id);
+    try {
+      await apiDownloadBlob(
+        job.download_url,
+        job.output_filename || `document.${job.export_format}`,
+      );
+    } catch (err) {
+      setLocalDownloadError(
+        err instanceof ApiError ? err.message : 'Unable to download exported file.',
+      );
+    } finally {
+      setLocalDownloadingId(null);
+    }
+  };
 
   const [fontSearch, setFontSearch] = useState('');
   const [customLineInput, setCustomLineInput] = useState(
@@ -441,7 +473,16 @@ export function ExportFormattingSidebar(props: ExportFormattingSidebarProps) {
         </div>
       )}
 
-      {errorMsg && <StatusBanner tone="error" message={errorMsg} onDismiss={onDismissError} />}
+      {effectiveErrorMsg && (
+        <StatusBanner
+          tone="error"
+          message={effectiveErrorMsg}
+          onDismiss={() => {
+            setLocalDownloadError(null);
+            onDismissError();
+          }}
+        />
+      )}
 
       {activeJob && (
         <div
@@ -482,13 +523,18 @@ export function ExportFormattingSidebar(props: ExportFormattingSidebarProps) {
             </Button>
           )}
           {activeJob.download_url && (
-            <a
-              href={resolveApiUrl(activeJob.download_url)}
-              download={activeJob.output_filename}
-              className="inline-flex items-center justify-center px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              disabled={effectiveDownloadingId === activeJob.id}
+              onClick={() => {
+                void triggerDownload(activeJob);
+              }}
+              className="w-full justify-center"
             >
-              Save File Now
-            </a>
+              {effectiveDownloadingId === activeJob.id ? 'Downloading...' : 'Save File Now'}
+            </Button>
           )}
         </div>
       )}
@@ -2189,12 +2235,16 @@ export function ExportFormattingSidebar(props: ExportFormattingSidebarProps) {
                   {item.export_format.toUpperCase()} · v{item.version_number}
                 </span>
                 {item.download_url ? (
-                  <a
-                    href={resolveApiUrl(item.download_url)}
-                    className="font-label text-label-md text-light-primary hover:underline"
+                  <button
+                    type="button"
+                    disabled={effectiveDownloadingId === item.id}
+                    onClick={() => {
+                      void triggerDownload(item);
+                    }}
+                    className="font-label text-label-md text-light-primary hover:underline disabled:opacity-50"
                   >
-                    Download
-                  </a>
+                    {effectiveDownloadingId === item.id ? 'Downloading...' : 'Download'}
+                  </button>
                 ) : (
                   <span className="text-light-on-surface-variant">{item.status}</span>
                 )}
