@@ -42,6 +42,42 @@ export function getActiveExtractionNotes(report: ImportReport | null | undefined
   }));
 }
 
+const EXTRACTION_FAILURE_CODES = new Set([
+  'unsupported_file_type',
+  'mime_mismatch',
+  'invalid_pdf_magic',
+  'invalid_docx_magic',
+  'corrupt_pdf',
+  'corrupt_docx',
+  'invalid_docx_xml',
+  'invalid_docx_structure',
+  'unsafe_or_invalid_xml',
+  'macro_enabled_rejected',
+  'encrypted_pdf_rejected',
+  'encrypted_or_legacy_doc_rejected',
+  'encrypted_docx_rejected',
+  'empty_file',
+  'empty_document',
+  'empty_pdf_pages',
+  'empty_pdf_text',
+  'file_too_large',
+  'pdf_too_many_pages',
+  'ocr_timeout',
+  'ocr_language_unavailable',
+  'invalid_text_encoding',
+  'invalid_txt_binary',
+  'zip_bomb_entries',
+  'zip_bomb_size',
+  'zip_bomb_ratio',
+  'zip_path_traversal',
+  'unsafe_pdf_action',
+  'extraction_failed',
+]);
+
+export function isExtractionFailureCode(code?: string): boolean {
+  return Boolean(code && EXTRACTION_FAILURE_CODES.has(code));
+}
+
 export function getImportFailureHint(code?: string): string {
   switch (code) {
     case 'unsupported_file_type':
@@ -52,9 +88,12 @@ export function getImportFailureHint(code?: string): string {
     case 'corrupt_pdf':
     case 'corrupt_docx':
     case 'invalid_docx_xml':
+    case 'invalid_docx_structure':
+    case 'unsafe_or_invalid_xml':
       return 'The uploaded file appears corrupted or incomplete.';
     case 'encrypted_pdf_rejected':
     case 'encrypted_or_legacy_doc_rejected':
+    case 'encrypted_docx_rejected':
       return 'The file is password-protected. Remove protection and try again.';
     case 'empty_file':
     case 'empty_document':
@@ -68,6 +107,17 @@ export function getImportFailureHint(code?: string): string {
       return 'Tesseract OCR timed out on a complex scanned page. Try a clearer scan or fewer pages.';
     case 'ocr_language_unavailable':
       return 'Requested OCR language traineddata model was missing; fallback text recognition ran where available.';
+    case 'storage_unauthorized':
+    case 'storage_bucket_missing':
+    case 'storage_unavailable':
+    case 'storage_read_failed':
+    case 'storage_integrity_failed':
+    case 'storage_quota_exceeded':
+    case 'storage_timeout':
+    case 'storage_write_failed':
+      return 'The file could not be stored or retrieved cleanly from document storage. Retry upload or check server storage configuration.';
+    case 'temp_file_failed':
+      return 'Server temporary file staging failed during extraction. Please retry shortly.';
     default:
       return '';
   }
@@ -77,6 +127,9 @@ export function ImportReportBanner({
   report,
   failed = false,
   failureCode,
+  failureMessage,
+  failureStage,
+  retryLabel,
   localDismissed = false,
   onViewDetails,
   onDismiss,
@@ -85,6 +138,9 @@ export function ImportReportBanner({
   report?: ImportReport | null;
   failed?: boolean;
   failureCode?: string;
+  failureMessage?: string;
+  failureStage?: string;
+  retryLabel?: string;
   localDismissed?: boolean;
   onViewDetails: () => void;
   onDismiss: () => void;
@@ -118,8 +174,16 @@ export function ImportReportBanner({
   let failureHint = '';
 
   if (state === 'failed') {
-    message = 'Unable to extract document content. Please try another file or upload a supported document.';
-    failureHint = getImportFailureHint(failureCode);
+    const extractionFailure = !failureCode || isExtractionFailureCode(failureCode);
+    if (!failureMessage || extractionFailure) {
+      message = 'Unable to extract document content. Please try another file or upload a supported document.';
+      failureHint =
+        getImportFailureHint(failureCode) ||
+        (failureMessage && failureMessage !== message ? failureMessage : '');
+    } else {
+      message = failureMessage;
+      failureHint = getImportFailureHint(failureCode);
+    }
     toneClass = 'bg-light-error-container border-light-error/40 text-light-on-error-container';
     IconComp = AlertCircle;
     roleAttr = 'alert';
@@ -159,12 +223,18 @@ export function ImportReportBanner({
           {failureHint && (
             <span className="text-[12px] opacity-90 mt-0.5">{failureHint}</span>
           )}
+          {state === 'failed' && failureCode && (
+            <span className="text-[11px] font-mono opacity-80 mt-0.5">
+              Error code: {failureCode}
+              {failureStage ? ` (${failureStage})` : ''}
+            </span>
+          )}
         </div>
       </div>
       <div className="flex items-center gap-gutter-xs shrink-0 self-end sm:self-center">
         {failed && onRetry ? (
           <Button size="sm" variant="secondary" onClick={onRetry} className="min-h-[44px] sm:min-h-[34px]">
-            Try another file
+            {retryLabel || (isExtractionFailureCode(failureCode) || !failureCode ? 'Try another file' : 'Retry')}
           </Button>
         ) : (
           <Button

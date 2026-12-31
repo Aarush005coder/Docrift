@@ -66,12 +66,19 @@ def _object_key(normalized_key: str) -> str:
     return f"{prefix}/{normalized_key}" if prefix else normalized_key
 
 
+def _clean_storage_str(value: object) -> str:
+    cleaned = str(value or "").strip()
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {'"', "'"}:
+        cleaned = cleaned[1:-1].strip()
+    return cleaned
+
+
 def _resolve_supabase_config() -> tuple[str, str, str, str, str]:
-    endpoint = str(getattr(settings, "SUPABASE_S3_ENDPOINT", "") or "").strip().rstrip("/")
-    region = str(getattr(settings, "SUPABASE_S3_REGION", "") or "").strip()
-    access_key = str(getattr(settings, "SUPABASE_S3_ACCESS_KEY_ID", "") or "").strip()
-    secret_key = str(getattr(settings, "SUPABASE_S3_SECRET_ACCESS_KEY", "") or "").strip()
-    bucket = str(getattr(settings, "SUPABASE_STORAGE_BUCKET", "") or "").strip()
+    endpoint = _clean_storage_str(getattr(settings, "SUPABASE_S3_ENDPOINT", "")).rstrip("/")
+    region = _clean_storage_str(getattr(settings, "SUPABASE_S3_REGION", ""))
+    access_key = _clean_storage_str(getattr(settings, "SUPABASE_S3_ACCESS_KEY_ID", ""))
+    secret_key = _clean_storage_str(getattr(settings, "SUPABASE_S3_SECRET_ACCESS_KEY", ""))
+    bucket = _clean_storage_str(getattr(settings, "SUPABASE_STORAGE_BUCKET", ""))
     return endpoint, region, access_key, secret_key, bucket
 
 
@@ -170,16 +177,25 @@ def _classify_s3_error(exc: Exception, *, operation: str, fallback_code: str = "
                 status_code=507,
             )
         if http_status in {401, 403} or code in {"InvalidAccessKeyId", "SignatureDoesNotMatch", "AccessDenied"}:
+            logger.warning(
+                "Supabase S3 %s authorization failure (http_status=%s s3_code=%s)",
+                operation,
+                http_status,
+                code or "none",
+            )
             return DocuPolishError(
                 "Document storage authorization failed. Verify Supabase S3 credentials.",
                 code="storage_unauthorized",
                 status_code=502,
+                details={"stage": "STORAGE_AUTH_FAILED", "http_status": http_status, "s3_code": code or ""},
             )
         if code in {"NoSuchBucket"} or (http_status == 404 and "bucket" in msg_lower):
+            logger.warning("Supabase S3 %s bucket missing (http_status=%s)", operation, http_status)
             return DocuPolishError(
                 "Configured Supabase storage bucket was not found.",
                 code="storage_bucket_missing",
                 status_code=502,
+                details={"stage": "STORAGE_BUCKET_MISSING", "http_status": http_status, "s3_code": code or ""},
             )
 
     logger.warning("Supabase S3 %s failed: %s", operation, type(exc).__name__)
@@ -421,26 +437,67 @@ def list_objects(subdir: str = "") -> dict[str, dict[str, Any]]:
     return results
 
 
-def check_storage_health() -> tuple[bool, str]:
-    """Verify configured storage backend availability without exposing secrets."""
+def diagnose_storage_health() -> dict[str, Any]:
+    """Return safe storage health diagnostics without exposing credentials."""
+    endpoint, region, access_key, secret_key, bucket = _resolve_supabase_config()
+    info: dict[str, Any] = {
+        "backend": str(getattr(settings, "STORAGE_BACKEND", "local") or "local").strip().lower(),
+        "ok": False,
+        "endpoint_configured": bool(endpoint),
+        "region": region,
+        "bucket": bucket,
+        "access_key_set": bool(access_key),
+        "secret_key_set": bool(secret_key),
+        "http_status": None,
+        "error_code": "",
+    }
     try:
         object_enabled = is_object_storage_enabled()
-    except Exception as exc:
-        logger.warning("Storage backend resolution failed: %s", type(exc).__name__)
-        return False, str(getattr(settings, "STORAGE_BACKEND", "invalid") or "invalid")
+    except DocuPolishError as exc:
+        info["error_code"] = exc.error_code
+        return info
 
-    if object_enabled:
+    if not object_enabled:
         try:
-            client, bucket = _get_s3_client_and_bucket()
-            client.head_bucket(Bucket=bucket)
-            return True, "supabase_s3"
+            root = Path(settings.STORAGE_ROOT)
+            root.mkdir(parents=True, exist_ok=True)
+            info["ok"] = root.exists() and root.is_dir()
         except Exception as exc:
-            logger.warning("Supabase S3 health check failed: %s", type(exc).__name__)
-            return False, "supabase_s3"
+            info["error_code"] = type(exc).__name__
+        return info
 
+    info["backend"] = "supabase_s3"
     try:
-        root = Path(settings.STORAGE_ROOT)
-        root.mkdir(parents=True, exist_ok=True)
-        return root.exists() and root.is_dir(), "local"
-    except Exception:
-        return False, "local"
+        client, bkt = _get_s3_client_and_bucket()
+        client.head_bucket(Bucket=bkt)
+        info["ok"] = True
+        info["http_status"] = 200
+    except DocuPolishError as exc:
+        info["error_code"] = exc.error_code
+    except Exception as exc:
+        from botocore.exceptions import ClientError
+
+        if isinstance(exc, ClientError):
+            meta = exc.response.get("ResponseMetadata") or {}
+            err = exc.response.get("Error") or {}
+            info["http_status"] = int(meta.get("HTTPStatusCode") or 500)
+            info["error_code"] = str(err.get("Code") or type(exc).__name__)
+        else:
+            info["error_code"] = type(exc).__name__
+    return info
+
+
+def check_storage_health() -> tuple[bool, str]:
+    """Verify configured storage backend availability without exposing secrets."""
+    diag = diagnose_storage_health()
+    if not diag["ok"]:
+        logger.warning(
+            "Storage health check failed (backend=%s http_status=%s error_code=%s endpoint_set=%s ak_set=%s sk_set=%s)",
+            diag["backend"],
+            diag["http_status"],
+            diag["error_code"] or "unknown",
+            diag["endpoint_configured"],
+            diag["access_key_set"],
+            diag["secret_key_set"],
+        )
+    return bool(diag["ok"]), str(diag["backend"])

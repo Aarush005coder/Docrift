@@ -58,6 +58,11 @@ _DEVANAGARI_CHAR_RE = re.compile(r"[\u0900-\u097F]")
 _SUPPORTED_OCR_LANGUAGES = {"auto", "eng", "hin", "hin+eng", "eng+hin"}
 
 
+def is_pdf_extractor_available() -> bool:
+    """Return True when pypdf and pdfplumber are available in the runtime."""
+    return pdfplumber is not None and PdfReader is not None
+
+
 def resolve_tesseract_cmd() -> str | None:
     """Resolve installed Tesseract binary across settings, env, PATH, and standard Windows locations."""
     for candidate in (
@@ -952,6 +957,20 @@ def extract_pdf_bytes(
                 extracted_images.extend(page_imgs)
 
     if not all_blocks:
+        has_ocr_timeout = any(n.code == "ocr_timeout" for n in notes)
+        has_ocr_error = any(
+            n.code in {"ocr_failed", "ocr_unavailable", "ocr_language_unavailable", "scanned_page_no_text"}
+            for n in notes
+        )
+        if has_ocr_timeout:
+            stage = "PROCESSING_TIMEOUT"
+            code = "ocr_timeout"
+        elif has_ocr_error:
+            stage = "OCR_FAILED"
+            code = "empty_pdf_text"
+        else:
+            stage = "EMPTY_DOCUMENT_CONTENT"
+            code = "empty_pdf_text"
         msg = (
             "This PDF appears to be a scanned image with no selectable text and OCR could not extract text."
             if scanned_pages > 0
@@ -959,8 +978,9 @@ def extract_pdf_bytes(
         )
         raise DocuPolishError(
             msg,
-            code="empty_pdf_text",
+            code=code,
             status_code=400,
+            details={"stage": stage, "scanned_pages": scanned_pages, "page_count": page_count},
         )
 
     all_text = "\n".join(

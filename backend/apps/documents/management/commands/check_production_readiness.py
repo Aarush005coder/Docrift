@@ -13,11 +13,13 @@ from config.exceptions import DocuPolishError
 from config.urls import _check_queue_health, is_libreoffice_available, is_mermaid_cli_available
 from providers.openrouter import APPROVED_FREE_MODELS
 from services.async_runner import resolve_execution_mode
-from services.extraction.pdf_extractor import get_tesseract_diagnostics
+from services.extraction.extractor import is_docx_parser_available
+from services.extraction.pdf_extractor import get_tesseract_diagnostics, is_pdf_extractor_available
 from services.storage import (
     _resolve_supabase_config,
     check_storage_health,
     delete_storage_key,
+    diagnose_storage_health,
     generate_signed_download_url,
     get_object_metadata,
     read_bytes,
@@ -113,6 +115,7 @@ class Command(BaseCommand):
                 runtime_failures.append("Queue health check failed")
 
         supa_endpoint, supa_region, supa_access, supa_secret, supa_bucket = _resolve_supabase_config()
+        storage_diag = diagnose_storage_health()
         storage_backend = "invalid"
         storage_ok = False
         try:
@@ -129,7 +132,10 @@ class Command(BaseCommand):
             elif not all((supa_endpoint, supa_region, supa_access, supa_secret, supa_bucket)):
                 missing_prod_config.append("Supabase S3 endpoint/region/bucket/credentials are incomplete")
             elif not storage_ok:
-                runtime_failures.append("Supabase S3 bucket head_bucket check failed")
+                runtime_failures.append(
+                    f"Supabase S3 bucket head_bucket check failed "
+                    f"(http_status={storage_diag.get('http_status')}, code={storage_diag.get('error_code') or 'unknown'})"
+                )
 
         lo_ok = is_libreoffice_available()
         if not lo_ok:
@@ -191,6 +197,8 @@ class Command(BaseCommand):
         self.stdout.write(f"Supabase Access Key Set : {bool(supa_access)}")
         self.stdout.write(f"Supabase Secret Key Set : {bool(supa_secret)}")
         self.stdout.write(f"LibreOffice PDF engine  : {lo_ok}")
+        self.stdout.write(f"PDF Extractor (pypdf)   : {is_pdf_extractor_available()}")
+        self.stdout.write(f"DOCX Parser             : {is_docx_parser_available()}")
         self.stdout.write(f"Mermaid CLI (optional)  : {mmdc_ok}")
         self.stdout.write(
             f"Tesseract OCR           : {tess['tesseract_available']} (eng={tess['eng_available']}, hin={tess['hin_available']}, osd={tess['osd_available']})"

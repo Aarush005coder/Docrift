@@ -18,7 +18,12 @@ from rest_framework.response import Response
 
 from apps.accounts.otp_service import get_email_config_diagnostics
 from config.middleware import get_current_request_id
-from services.extraction.pdf_extractor import get_available_tesseract_languages, resolve_tesseract_cmd
+from services.extraction.extractor import is_docx_parser_available
+from services.extraction.pdf_extractor import (
+    get_available_tesseract_languages,
+    is_pdf_extractor_available,
+    resolve_tesseract_cmd,
+)
 from services.storage import check_storage_health
 
 
@@ -99,6 +104,8 @@ def health_view(request: Request) -> Response:
         "default_from_email_set": email_diag["resolved_sender_email_present"],
         "libreoffice_available": is_libreoffice_available(),
         "mermaid_cli_available": is_mermaid_cli_available(),
+        "pdf_extractor_available": is_pdf_extractor_available(),
+        "docx_parser_available": is_docx_parser_available(),
         "tesseract_available": resolve_tesseract_cmd() is not None,
         "ocr_languages": [l for l in get_available_tesseract_languages() if l != "osd"],
         "ollama_enabled": bool(settings.OLLAMA_ENABLED),

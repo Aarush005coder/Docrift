@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import mimetypes
+import os
+import tempfile
+import time
 import uuid
+from pathlib import Path
 from typing import Any
 
 from django.db import transaction
@@ -23,11 +29,13 @@ from services.extraction.extractor import (
     extract_plain_text,
 )
 from services.extraction.pdf_extractor import extract_pdf_bytes
-from services.storage import delete_storage_key, write_bytes
+from services.storage import delete_storage_key, read_bytes, write_bytes
 from services.validation.upload_validator import (
     validate_and_sanitize_image,
     validate_document_upload,
 )
+
+logger = logging.getLogger(__name__)
 
 SAMPLE_REPORT_TEXT = (
     "Northstar Logistics — Q3 Sustainability & Operations Report\n\n"
@@ -309,62 +317,216 @@ def create_document_from_text_or_sample(
     return doc
 
 
+def _classify_upload_failure_stage(exc: DocuPolishError, default_stage: str) -> str:
+    details = exc.details if isinstance(exc.details, dict) else {}
+    explicit_stage = str(details.get("stage") or "").strip()
+    if explicit_stage:
+        return explicit_stage
+    code = exc.error_code
+    if code in {"unsupported_file_type", "mime_mismatch", "invalid_docx_magic", "invalid_pdf_magic"}:
+        return "UNSUPPORTED_FORMAT"
+    if code in {"empty_file", "empty_document", "empty_pdf_pages", "empty_pdf_text"}:
+        return "EMPTY_DOCUMENT_CONTENT"
+    if code == "ocr_timeout":
+        return "PROCESSING_TIMEOUT"
+    if code in {"ocr_failed", "ocr_unavailable", "ocr_language_unavailable"}:
+        return "OCR_FAILED"
+    if code in {"corrupt_pdf"}:
+        return "PDF_EXTRACTION_FAILED"
+    if code in {"corrupt_docx", "invalid_docx_structure", "unsafe_or_invalid_xml"}:
+        return "DOCX_EXTRACTION_FAILED"
+    return default_stage
+
+
+def _with_stage_details(exc: DocuPolishError, *, stage: str, ext: str, mime_type: str) -> DocuPolishError:
+    details = dict(exc.details) if isinstance(exc.details, dict) else {}
+    details.setdefault("stage", stage)
+    details.setdefault("file_extension", ext)
+    details.setdefault("mime_type", mime_type)
+    exc.details = details
+    return exc
+
+
 @transaction.atomic
 def ingest_uploaded_file(document: Document, owner: User, filename: str, data: bytes) -> DocumentVersion:
-    validated = validate_document_upload(filename, data)
-    key, sha = write_bytes("originals", validated.extension, validated.data)
+    started_at = time.monotonic()
+    ext = Path(filename or "").suffix.lower()
+    mime_type = mimetypes.guess_type(filename or "")[0] or "application/octet-stream"
+    file_size = len(data or b"")
+    current_stage = "FILE_VALIDATION_FAILED"
+    uploaded_key = ""
 
-    # Clear existing v1 if re-uploading before edits
-    document.versions.all().delete()
-    document.original_storage_key = key
-    document.original_sha256 = sha
-    document.original_filename = validated.filename
-    document.file_size_bytes = validated.size_bytes
-    document.source_type = (
-        Document.SourceType.DOCX
-        if validated.source_type == "docx"
-        else Document.SourceType.PDF
-        if validated.source_type == "pdf"
-        else Document.SourceType.TXT
-    )
-    if not document.title or document.title == "Untitled Document":
-        document.title = validated.filename.rsplit(".", 1)[0][:255]
-    document.status = Document.Status.UPLOADED
-    document.save()
+    try:
+        validated = validate_document_upload(filename, data)
+        ext = validated.extension
+        file_size = validated.size_bytes
 
-    if validated.source_type == "docx":
-        extraction = extract_docx_bytes(validated.data, filename=validated.filename)
-    elif validated.source_type == "pdf":
-        prefs = dict(document.preferences_json or {})
-        preferred_ocr_lang = str(prefs.get("ocr_language") or "auto")
-        extraction = extract_pdf_bytes(
-            validated.data,
-            filename=validated.filename,
-            ocr_language=preferred_ocr_lang,
+        current_stage = "STORAGE_UPLOAD_FAILED"
+        uploaded_key, sha = write_bytes("originals", validated.extension, validated.data)
+
+        current_stage = "STORAGE_DOWNLOAD_FAILED"
+        try:
+            downloaded_bytes = read_bytes(uploaded_key)
+        except DocuPolishError:
+            raise
+        except Exception as exc:
+            raise DocuPolishError(
+                "Uploaded document could not be retrieved from storage for extraction.",
+                code="storage_read_failed",
+                status_code=502,
+                details={"stage": "STORAGE_DOWNLOAD_FAILED"},
+            ) from exc
+
+        if len(downloaded_bytes) != validated.size_bytes or hashlib.sha256(downloaded_bytes).hexdigest() != sha:
+            raise DocuPolishError(
+                "Uploaded document integrity check failed after storage transfer. Please retry.",
+                code="storage_integrity_failed",
+                status_code=502,
+                details={"stage": "STORAGE_DOWNLOAD_FAILED"},
+            )
+
+        current_stage = "TEMP_FILE_CREATION_FAILED"
+        temp_path = ""
+        try:
+            with tempfile.NamedTemporaryFile(
+                suffix=validated.extension,
+                prefix="docrift_ingest_",
+                delete=False,
+            ) as tmp_file:
+                tmp_file.write(downloaded_bytes)
+                tmp_file.flush()
+                temp_path = tmp_file.name
+            if not temp_path or not os.path.isfile(temp_path) or os.path.getsize(temp_path) != len(downloaded_bytes):
+                raise OSError("Temporary file verification failed")
+            extract_bytes = Path(temp_path).read_bytes()
+        except DocuPolishError:
+            raise
+        except Exception as exc:
+            raise DocuPolishError(
+                "Unable to stage temporary document file for extraction.",
+                code="temp_file_failed",
+                status_code=500,
+                details={"stage": "TEMP_FILE_CREATION_FAILED"},
+            ) from exc
+        finally:
+            if temp_path and os.path.exists(temp_path):
+                try:
+                    os.unlink(temp_path)
+                except OSError:
+                    logger.warning("Failed to remove temporary ingestion file for doc=%s", document.id)
+
+        if validated.source_type == "docx":
+            current_stage = "DOCX_EXTRACTION_FAILED"
+            extraction = extract_docx_bytes(extract_bytes, filename=validated.filename)
+        elif validated.source_type == "pdf":
+            current_stage = "PDF_EXTRACTION_FAILED"
+            prefs = dict(document.preferences_json or {})
+            preferred_ocr_lang = str(prefs.get("ocr_language") or "auto")
+            extraction = extract_pdf_bytes(
+                extract_bytes,
+                filename=validated.filename,
+                ocr_language=preferred_ocr_lang,
+            )
+            prefs["source_pdf_metadata"] = {
+                "original_filename": validated.filename,
+                "file_size_bytes": validated.size_bytes,
+                "page_count": extraction.import_report.page_count,
+                "page_dimensions_mm": extraction.import_report.page_dimensions_mm[:10],
+                "is_scanned": extraction.import_report.is_scanned,
+                "ocr_used": extraction.import_report.ocr_used,
+                "ocr_available": extraction.import_report.ocr_available,
+                "scanned_page_count": extraction.import_report.scanned_page_count,
+                "ocr_page_count": extraction.import_report.ocr_page_count,
+                "ocr_pages": extraction.import_report.ocr_pages[:25],
+                "ocr_languages_used": extraction.import_report.ocr_languages_used,
+                "ocr_status": extraction.import_report.ocr_status,
+                "multi_column_suspected": extraction.import_report.multi_column_suspected,
+                "source_pdf_preserved": True,
+            }
+            document.preferences_json = prefs
+        else:
+            current_stage = "EMPTY_DOCUMENT_CONTENT"
+            text = extract_bytes.decode("utf-8", errors="replace")
+            extraction = extract_plain_text(text, title=document.title, source_type="txt")
+
+        has_usable_content = bool(extraction.content.blocks) or bool(extraction.extracted_images)
+        if not has_usable_content:
+            raise DocuPolishError(
+                "No readable text, tables, or images were found in this document.",
+                code="empty_document",
+                status_code=400,
+                details={"stage": "EMPTY_DOCUMENT_CONTENT"},
+            )
+
+        # Clear existing versions only after validation, storage roundtrip, and non-empty extraction succeed
+        document.versions.all().delete()
+        document.original_storage_key = uploaded_key
+        document.original_sha256 = sha
+        document.original_filename = validated.filename
+        document.file_size_bytes = validated.size_bytes
+        document.source_type = (
+            Document.SourceType.DOCX
+            if validated.source_type == "docx"
+            else Document.SourceType.PDF
+            if validated.source_type == "pdf"
+            else Document.SourceType.TXT
         )
-        prefs["source_pdf_metadata"] = {
-            "original_filename": validated.filename,
-            "file_size_bytes": validated.size_bytes,
-            "page_count": extraction.import_report.page_count,
-            "page_dimensions_mm": extraction.import_report.page_dimensions_mm[:10],
-            "is_scanned": extraction.import_report.is_scanned,
-            "ocr_used": extraction.import_report.ocr_used,
-            "ocr_available": extraction.import_report.ocr_available,
-            "scanned_page_count": extraction.import_report.scanned_page_count,
-            "ocr_page_count": extraction.import_report.ocr_page_count,
-            "ocr_pages": extraction.import_report.ocr_pages[:25],
-            "ocr_languages_used": extraction.import_report.ocr_languages_used,
-            "ocr_status": extraction.import_report.ocr_status,
-            "multi_column_suspected": extraction.import_report.multi_column_suspected,
-            "source_pdf_preserved": True,
-        }
-        document.preferences_json = prefs
-        document.save(update_fields=["preferences_json", "updated_at"])
-    else:
-        text = validated.data.decode("utf-8", errors="replace")
-        extraction = extract_plain_text(text, title=document.title, source_type="txt")
+        if not document.title or document.title == "Untitled Document":
+            document.title = validated.filename.rsplit(".", 1)[0][:255]
+        document.status = Document.Status.UPLOADED
+        document.save()
 
-    return _persist_extraction(document, owner, extraction)
+        version = _persist_extraction(document, owner, extraction)
+        duration_ms = int((time.monotonic() - started_at) * 1000)
+        logger.info(
+            "Document ingested successfully (doc_id=%s ext=%s mime=%s stage=EXTRACTION_OK size=%s duration_ms=%s blocks=%s)",
+            document.id,
+            ext,
+            mime_type,
+            file_size,
+            duration_ms,
+            len(extraction.content.blocks),
+        )
+        return version
+    except DocuPolishError as exc:
+        if uploaded_key:
+            delete_storage_key(uploaded_key)
+        resolved_stage = _classify_upload_failure_stage(exc, current_stage)
+        _with_stage_details(exc, stage=resolved_stage, ext=ext, mime_type=mime_type)
+        duration_ms = int((time.monotonic() - started_at) * 1000)
+        logger.warning(
+            "Document ingestion failed (doc_id=%s ext=%s mime=%s stage=%s exception=%s code=%s size=%s duration_ms=%s error=%s)",
+            document.id,
+            ext,
+            mime_type,
+            resolved_stage,
+            type(exc).__name__,
+            exc.error_code,
+            file_size,
+            duration_ms,
+            exc.user_message[:160],
+        )
+        raise
+    except Exception as exc:
+        if uploaded_key:
+            delete_storage_key(uploaded_key)
+        duration_ms = int((time.monotonic() - started_at) * 1000)
+        logger.warning(
+            "Unexpected document ingestion error (doc_id=%s ext=%s mime=%s stage=%s exception=%s size=%s duration_ms=%s)",
+            document.id,
+            ext,
+            mime_type,
+            current_stage,
+            type(exc).__name__,
+            file_size,
+            duration_ms,
+        )
+        raise DocuPolishError(
+            "Unable to process uploaded document right now. Please try again.",
+            code="extraction_failed",
+            status_code=500,
+            details={"stage": current_stage, "file_extension": ext, "mime_type": mime_type},
+        ) from exc
 
 
 @transaction.atomic

@@ -13,6 +13,7 @@ import defusedxml.ElementTree as DefusedET
 from docx import Document as DocxDocument
 from docx.oxml.ns import qn
 
+from config.exceptions import DocuPolishError
 from schemas.document import (
     DocumentBlockSchema,
     DocumentContentSchema,
@@ -381,19 +382,50 @@ def _extract_docx_footnotes_and_hyperlinks(
     return footnotes, hyperlink_count, notes
 
 
+def is_docx_parser_available() -> bool:
+    """Return True when python-docx is available in the runtime."""
+    return DocxDocument is not None
+
+
 def extract_docx_bytes(data: bytes, filename: str = "document.docx") -> ExtractionResult:
     """Extract blocks, tables, embedded images, footnotes, and structured ImportReport from DOCX."""
-    doc = DocxDocument(io.BytesIO(data))
+    try:
+        doc = DocxDocument(io.BytesIO(data))
+    except Exception as exc:
+        raise DocuPolishError(
+            "The uploaded DOCX file could not be opened or appears corrupted.",
+            code="corrupt_docx",
+            status_code=400,
+            details={"stage": "DOCX_EXTRACTION_FAILED", "error_type": type(exc).__name__},
+        ) from exc
+
     blocks: list[DocumentBlockSchema] = []
     extracted_images: list[ExtractedImage] = []
     notes: list[ExtractionNoteSchema] = []
 
-    footnotes, hyperlink_count, xml_notes = _extract_docx_footnotes_and_hyperlinks(data)
+    try:
+        footnotes, hyperlink_count, xml_notes = _extract_docx_footnotes_and_hyperlinks(data)
+    except Exception as exc:
+        raise DocuPolishError(
+            "The uploaded DOCX XML metadata could not be parsed cleanly.",
+            code="corrupt_docx",
+            status_code=400,
+            details={"stage": "DOCX_EXTRACTION_FAILED", "error_type": type(exc).__name__},
+        ) from exc
     notes.extend(xml_notes)
 
     # Map body children in true document order (paragraphs + tables)
-    para_map = {p._element: p for p in doc.paragraphs}
-    table_map = {t._element: t for t in doc.tables}
+    try:
+        para_map = {p._element: p for p in doc.paragraphs}
+        table_map = {t._element: t for t in doc.tables}
+        body_children = list(doc.element.body)
+    except Exception as exc:
+        raise DocuPolishError(
+            "The uploaded DOCX body structure is corrupted or unreadable.",
+            code="corrupt_docx",
+            status_code=400,
+            details={"stage": "DOCX_EXTRACTION_FAILED", "error_type": type(exc).__name__},
+        ) from exc
     current_section = "Document opening"
 
     list_buffer: list[str] = []
@@ -418,7 +450,7 @@ def extract_docx_bytes(data: bytes, filename: str = "document.docx") -> Extracti
         list_levels = []
         list_kind = None
 
-    for child in doc.element.body:
+    for child in body_children:
         if child in para_map:
             para = para_map[child]
             text = para.text.strip()
@@ -590,6 +622,14 @@ def extract_docx_bytes(data: bytes, filename: str = "document.docx") -> Extracti
                     )
 
     flush_list()
+
+    if not blocks and not extracted_images and not footnotes:
+        raise DocuPolishError(
+            "No readable text, tables, or images were found in this DOCX file.",
+            code="empty_document",
+            status_code=400,
+            details={"stage": "EMPTY_DOCUMENT_CONTENT"},
+        )
 
     if footnotes:
         blocks.append(

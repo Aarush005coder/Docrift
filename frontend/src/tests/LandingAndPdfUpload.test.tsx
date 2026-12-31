@@ -135,4 +135,83 @@ describe('Docrift Landing Page, Branding & PDF Upload UX', () => {
     expect(screen.getByText('OCR Applied')).toBeInTheDocument();
     expect(screen.getByText(/Scanned pages: 1 · OCR extracted: 1 \(Page 2\) · Model: hin\+eng/i)).toBeInTheDocument();
   });
+
+  it('displays actual storage failure message/code on upload error and retries without duplicate document creation', async () => {
+    let createCount = 0;
+    let uploadAttempts = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('/api/auth/me/')) {
+          return new Response(
+            JSON.stringify({
+              user: {
+                id: 'u1',
+                email: 'user@docrift.test',
+                full_name: 'Test User',
+                is_guest: false,
+                preferences: {
+                  default_style: 'professional',
+                  default_audience: 'General',
+                  default_density: 'balanced',
+                  default_page_size: 'A4',
+                  ai_mode: 'none',
+                  allowed_visual_types: ['chart'],
+                },
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (url.includes('/api/auth/csrf/')) {
+          return new Response(JSON.stringify({ csrfToken: 'csrf-tok-1234567890' }), {
+            status: 200,
+            headers: { 'content-type': 'application/json', 'X-CSRFToken': 'csrf-tok-1234567890' },
+          });
+        }
+        if (url.endsWith('/api/documents/') && init?.method === 'POST') {
+          createCount += 1;
+          return new Response(JSON.stringify({ document: { id: 'doc-single-1', title: 'Report' } }), {
+            status: 201,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (url.includes('/api/documents/doc-single-1/analyze/')) {
+          return new Response(JSON.stringify({ id: 'job-1', status: 'queued' }), {
+            status: 202,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ count: 0, results: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }),
+    );
+
+    const { ImportReportBanner } = await import('../components/editor/ImportReportBanner');
+    render(
+      <ImportReportBanner
+        failed
+        failureCode="storage_unauthorized"
+        failureStage="STORAGE_UPLOAD_FAILED"
+        failureMessage="Document storage authorization failed. Verify Supabase S3 credentials."
+        retryLabel="Retry upload & enhance"
+        onViewDetails={() => {}}
+        onDismiss={() => {}}
+        onRetry={() => {
+          uploadAttempts += 1;
+        }}
+      />,
+    );
+
+    expect(screen.getByText(/Document storage authorization failed/i)).toBeInTheDocument();
+    expect(screen.getByText(/Error code: storage_unauthorized \(STORAGE_UPLOAD_FAILED\)/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Unable to extract document content/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Retry upload & enhance/i }));
+    expect(uploadAttempts).toBe(1);
+    expect(createCount).toBe(0);
+  });
 });

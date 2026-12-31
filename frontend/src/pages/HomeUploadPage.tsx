@@ -27,7 +27,7 @@ import { AppFooter } from '../components/layout/AppFooter';
 import { AppHeader } from '../components/layout/AppHeader';
 import { Badge, Button, StatusBanner } from '../components/common/StitchPrimitives';
 import { EnhanceWithAIButton, resolveEnhanceWithAIDisabledReason } from '../components/ai/EnhanceWithAIButton';
-import { ImportReportBanner } from '../components/editor/ImportReportBanner';
+import { ImportReportBanner, isExtractionFailureCode } from '../components/editor/ImportReportBanner';
 import { AudienceSelector } from '../components/upload/AudienceSelector';
 import {
   DEFAULT_AUDIENCE_PROFILE,
@@ -119,8 +119,11 @@ export function HomeUploadPage() {
   const [uploadPct, setUploadPct] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [errorStage, setErrorStage] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+  const pendingDocIdRef = useRef<string | null>(null);
+  const uploadedDocIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (user?.preferences.audience_profile_json?.audience_type) {
@@ -153,6 +156,9 @@ export function HomeUploadPage() {
     if (!file) return;
     setErrorMsg(null);
     setErrorCode(null);
+    setErrorStage(null);
+    pendingDocIdRef.current = null;
+    uploadedDocIdRef.current = null;
     const lower = file.name.toLowerCase();
     if (!lower.endsWith('.docx') && !lower.endsWith('.txt') && !lower.endsWith('.pdf')) {
       setErrorMsg('Please select a .docx, .txt, or .pdf file.');
@@ -230,10 +236,10 @@ export function HomeUploadPage() {
     await ensureSignedIn();
     setErrorMsg(null);
     setErrorCode(null);
+    setErrorStage(null);
     setSubmitting(true);
     setUploadPct(0);
     try {
-      setUploadProgress('Creating document workspace...');
       const isPdfUpload = inputMode === 'file' && selectedFile?.name.toLowerCase().endsWith('.pdf');
       const prefs = {
         style: selectedStyle,
@@ -246,26 +252,31 @@ export function HomeUploadPage() {
         auto_enhance: openAiReviewAfter ? false : enhancementMode === 'auto',
         allowed_visual_types: allowedVisuals,
       };
-      const created = await apiRequest<{ document: DocumentSummary }>('/api/documents/', {
-        method: 'POST',
-        body: JSON.stringify(
-          inputMode === 'paste'
-            ? {
-                title: pastedTitle || 'Pasted Document',
-                text_content: pastedText,
-                template_id: templateIdParam || undefined,
-                preferences: prefs,
-              }
-            : {
-                title: selectedFile?.name.replace(/\.(docx|txt|pdf)$/i, ''),
-                template_id: templateIdParam || undefined,
-                preferences: prefs,
-              },
-        ),
-      });
-      const docId = created.document.id;
+      let docId = pendingDocIdRef.current;
+      if (!docId) {
+        setUploadProgress('Creating document workspace...');
+        const created = await apiRequest<{ document: DocumentSummary }>('/api/documents/', {
+          method: 'POST',
+          body: JSON.stringify(
+            inputMode === 'paste'
+              ? {
+                  title: pastedTitle || 'Pasted Document',
+                  text_content: pastedText,
+                  template_id: templateIdParam || undefined,
+                  preferences: prefs,
+                }
+              : {
+                  title: selectedFile?.name.replace(/\.(docx|txt|pdf)$/i, ''),
+                  template_id: templateIdParam || undefined,
+                  preferences: prefs,
+                },
+          ),
+        });
+        docId = created.document.id;
+        pendingDocIdRef.current = docId;
+      }
 
-      if (inputMode === 'file' && selectedFile) {
+      if (inputMode === 'file' && selectedFile && uploadedDocIdRef.current !== docId) {
         setUploadProgress(`Uploading ${selectedFile.name} (0%)...`);
         const fd = new FormData();
         fd.append('file', selectedFile);
@@ -273,6 +284,7 @@ export function HomeUploadPage() {
           fd.append('ocr_language', ocrLanguage);
         }
         const uploadResult = await apiUploadWithProgress<{
+          word_count?: number;
           import_report?: {
             is_scanned?: boolean;
             ocr_used?: boolean;
@@ -286,14 +298,18 @@ export function HomeUploadPage() {
             pct < 100
               ? `Uploading ${selectedFile.name} (${pct}%)...`
               : isPdfUpload
-                ? `Extracting content and checking scanned pages for OCR in ${selectedFile.name}...`
-                : `Validating and extracting content from ${selectedFile.name}...`,
+                ? `Uploaded ${selectedFile.name}. Extracting content and running OCR checks...`
+                : `Uploaded ${selectedFile.name}. Validating and extracting content...`,
           );
         });
+        uploadedDocIdRef.current = docId;
         if (uploadResult?.import_report?.ocr_used) {
           const pages = uploadResult.import_report.ocr_page_count || 1;
           const langs = uploadResult.import_report.ocr_languages_used?.join(', ') || 'eng';
           setUploadProgress(`OCR completed on ${pages} scanned page(s) (${langs}). Preparing workspace...`);
+        } else {
+          const wc = typeof uploadResult?.word_count === 'number' ? ` (${uploadResult.word_count} words)` : '';
+          setUploadProgress(`Extracted document content${wc}. Starting enhancement...`);
         }
       }
 
@@ -308,6 +324,8 @@ export function HomeUploadPage() {
       }
 
       if (openAiReviewAfter) {
+        pendingDocIdRef.current = null;
+        uploadedDocIdRef.current = null;
         useAIReviewStore.getState().requestAutoStartFromNavigation(docId);
         navigate(`/documents/${docId}/editor?ai_review=1`);
         return;
@@ -318,10 +336,15 @@ export function HomeUploadPage() {
         method: 'POST',
         body: JSON.stringify({ ai_mode: aiMode, auto_enhance: enhancementMode === 'auto' }),
       });
+      pendingDocIdRef.current = null;
+      uploadedDocIdRef.current = null;
       navigate(`/documents/${docId}/processing`);
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : 'Upload failed. Please try again.');
       setErrorCode(err instanceof ApiError ? err.code : 'upload_failed');
+      setErrorStage(
+        err instanceof ApiError && typeof err.details?.stage === 'string' ? err.details.stage : null,
+      );
     } finally {
       setSubmitting(false);
       setUploadProgress(null);
@@ -380,15 +403,28 @@ export function HomeUploadPage() {
             <ImportReportBanner
               failed
               failureCode={errorCode || undefined}
+              failureMessage={errorMsg}
+              failureStage={errorStage || undefined}
+              retryLabel={
+                selectedFile && errorCode && !isExtractionFailureCode(errorCode)
+                  ? 'Retry upload & enhance'
+                  : 'Try another file'
+              }
               onViewDetails={() => {}}
               onDismiss={() => {
                 setErrorMsg(null);
                 setErrorCode(null);
+                setErrorStage(null);
               }}
               onRetry={() => {
-                setErrorMsg(null);
-                setErrorCode(null);
-                docInputRef.current?.click();
+                if (selectedFile && errorCode && !isExtractionFailureCode(errorCode)) {
+                  void handleEnhance(false);
+                } else {
+                  setErrorMsg(null);
+                  setErrorCode(null);
+                  setErrorStage(null);
+                  docInputRef.current?.click();
+                }
               }}
             />
           )}

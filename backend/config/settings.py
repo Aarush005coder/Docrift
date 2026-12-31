@@ -197,15 +197,23 @@ STORAGES = {
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+def _clean_env_str(value: str) -> str:
+    """Strip whitespace and matching surrounding single/double quotes from env values."""
+    cleaned = str(value or "").strip()
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {'"', "'"}:
+        cleaned = cleaned[1:-1].strip()
+    return cleaned
+
+
 # Storage (private local directory in dev; private Supabase Storage S3 bucket in production)
-STORAGE_BACKEND = env("STORAGE_BACKEND", default="local").strip().lower()
+STORAGE_BACKEND = _clean_env_str(env("STORAGE_BACKEND", default="local")).lower()
 STORAGE_ROOT = Path(env("STORAGE_ROOT", default=str(REPO_ROOT / "storage")))
-SUPABASE_S3_ENDPOINT = env("SUPABASE_S3_ENDPOINT", default="").strip().rstrip("/")
-SUPABASE_S3_REGION = env("SUPABASE_S3_REGION", default="").strip()
-SUPABASE_S3_ACCESS_KEY_ID = env("SUPABASE_S3_ACCESS_KEY_ID", default="").strip()
-SUPABASE_S3_SECRET_ACCESS_KEY = env("SUPABASE_S3_SECRET_ACCESS_KEY", default="").strip()
+SUPABASE_S3_ENDPOINT = _clean_env_str(env("SUPABASE_S3_ENDPOINT", default="")).rstrip("/")
+SUPABASE_S3_REGION = _clean_env_str(env("SUPABASE_S3_REGION", default=""))
+SUPABASE_S3_ACCESS_KEY_ID = _clean_env_str(env("SUPABASE_S3_ACCESS_KEY_ID", default=""))
+SUPABASE_S3_SECRET_ACCESS_KEY = _clean_env_str(env("SUPABASE_S3_SECRET_ACCESS_KEY", default=""))
 SUPABASE_STORAGE_BUCKET = (
-    env("SUPABASE_STORAGE_BUCKET", default="docrift-private").strip() or "docrift-private"
+    _clean_env_str(env("SUPABASE_STORAGE_BUCKET", default="docrift-private")) or "docrift-private"
 )
 # Shared normalized aliases used internally by storage adapter
 STORAGE_BUCKET_NAME = SUPABASE_STORAGE_BUCKET
@@ -213,7 +221,7 @@ STORAGE_ENDPOINT_URL = SUPABASE_S3_ENDPOINT
 STORAGE_ACCESS_KEY_ID = SUPABASE_S3_ACCESS_KEY_ID
 STORAGE_SECRET_ACCESS_KEY = SUPABASE_S3_SECRET_ACCESS_KEY
 STORAGE_REGION = SUPABASE_S3_REGION
-STORAGE_KEY_PREFIX = env("STORAGE_KEY_PREFIX", default="docrift").strip().strip("/")
+STORAGE_KEY_PREFIX = _clean_env_str(env("STORAGE_KEY_PREFIX", default="docrift")).strip("/")
 STORAGE_SIGNED_URL_TTL = max(30, env.int("STORAGE_SIGNED_URL_TTL", default=120))
 MAX_UPLOAD_BYTES = env("MAX_UPLOAD_MB") * 1024 * 1024
 MAX_IMAGES_PER_DOC = env("MAX_IMAGES_PER_DOC")
@@ -241,14 +249,6 @@ OLLAMA_BASE_URL = env("OLLAMA_BASE_URL")
 OLLAMA_MODEL = env("OLLAMA_MODEL")
 
 # Email Transport: 'auto' (prefers Brevo HTTPS API if BREVO_API_KEY is set, else SMTP), 'brevo_api', or 'smtp'
-def _clean_env_str(value: str) -> str:
-    """Strip whitespace and matching surrounding single/double quotes from env values."""
-    cleaned = str(value or "").strip()
-    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {'"', "'"}:
-        cleaned = cleaned[1:-1].strip()
-    return cleaned
-
-
 from email.utils import parseaddr as _parse_email_addr
 
 EMAIL_TRANSPORT = _clean_env_str(env("EMAIL_TRANSPORT")).lower() or "auto"
