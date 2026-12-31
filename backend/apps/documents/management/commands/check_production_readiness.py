@@ -8,7 +8,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
-from apps.accounts.otp_service import resolve_email_transport
+from apps.accounts.otp_service import get_email_config_diagnostics, resolve_email_transport
 from config.exceptions import DocuPolishError
 from config.urls import _check_queue_health, is_libreoffice_available, is_mermaid_cli_available
 from providers.openrouter import APPROVED_FREE_MODELS
@@ -149,16 +149,18 @@ class Command(BaseCommand):
             email_transport = "invalid"
             runtime_failures.append(exc.user_message)
 
-        brevo_api_ok = bool(getattr(settings, "BREVO_API_KEY", "")) and bool(getattr(settings, "RAW_FROM_EMAIL", ""))
-        brevo_smtp_ok = (
-            bool(getattr(settings, "BREVO_SMTP_LOGIN", ""))
-            and bool(getattr(settings, "BREVO_SMTP_KEY", ""))
-            and bool(getattr(settings, "RAW_FROM_EMAIL", ""))
-        )
+        email_diag = get_email_config_diagnostics(email_transport if email_transport != "invalid" else None)
+        brevo_api_ok = email_diag["brevo_api_configured"]
+        brevo_smtp_ok = email_diag["smtp_configured"]
         if email_transport == "brevo_api":
             email_ok = brevo_api_ok
             if not email_ok:
-                missing_prod_config.append("Brevo HTTPS API credentials incomplete (set BREVO_API_KEY & DEFAULT_FROM_EMAIL)")
+                missing_list = ", ".join(email_diag["missing_fields"]) or "BREVO_API_KEY / DEFAULT_FROM_EMAIL"
+                missing_prod_config.append(
+                    f"Brevo HTTPS API credentials incomplete (missing: {missing_list}; "
+                    f"BREVO_API_KEY set={email_diag['brevo_api_key_present']}, "
+                    f"sender set={email_diag['resolved_sender_email_present']})"
+                )
         elif email_transport == "smtp":
             email_ok = brevo_smtp_ok
             if not email_ok:
@@ -194,6 +196,10 @@ class Command(BaseCommand):
             f"Tesseract OCR           : {tess['tesseract_available']} (eng={tess['eng_available']}, hin={tess['hin_available']}, osd={tess['osd_available']})"
         )
         self.stdout.write(f"Email Transport         : {email_transport} (configured={email_ok})")
+        self.stdout.write(f"BREVO_API_KEY Set       : {email_diag['brevo_api_key_present']}")
+        self.stdout.write(f"DEFAULT_FROM_EMAIL Set  : {email_diag['default_from_email_present']}")
+        self.stdout.write(f"BREVO_SENDER_EMAIL Set  : {email_diag['brevo_sender_email_present']}")
+        self.stdout.write(f"Resolved Sender Set     : {email_diag['resolved_sender_email_present']}")
         self.stdout.write(
             f"OpenRouter Free-Only    : enabled={bool(settings.OPENROUTER_ENABLED)}, allowlisted={or_allowlisted}"
         )

@@ -16,6 +16,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from apps.accounts.otp_service import get_email_config_diagnostics
 from config.middleware import get_current_request_id
 from services.extraction.pdf_extractor import get_available_tesseract_languages, resolve_tesseract_cmd
 from services.storage import check_storage_health
@@ -81,24 +82,31 @@ def health_view(request: Request) -> Response:
 
     queue_backend, queue_ok = _check_queue_health()
     storage_ok, storage_backend = check_storage_health()
+    email_diag = get_email_config_diagnostics()
     overall_ok = db_ok and queue_ok and storage_ok
     strict_mode = request.query_params.get("strict") == "1"
 
+    payload: dict[str, object] = {
+        "status": "ok" if overall_ok else "degraded",
+        "database": "ok" if db_ok else "error",
+        "queue_backend": queue_backend,
+        "queue_ok": queue_ok,
+        "storage_backend": storage_backend,
+        "storage_ok": storage_ok,
+        "email_transport": email_diag["email_transport"],
+        "email_configured": email_diag["email_configured"],
+        "brevo_api_key_set": email_diag["brevo_api_key_present"],
+        "default_from_email_set": email_diag["resolved_sender_email_present"],
+        "libreoffice_available": is_libreoffice_available(),
+        "mermaid_cli_available": is_mermaid_cli_available(),
+        "tesseract_available": resolve_tesseract_cmd() is not None,
+        "ocr_languages": [l for l in get_available_tesseract_languages() if l != "osd"],
+        "ollama_enabled": bool(settings.OLLAMA_ENABLED),
+        "openrouter_enabled": bool(settings.OPENROUTER_ENABLED),
+    }
+
     return Response(
-        {
-            "status": "ok" if overall_ok else "degraded",
-            "database": "ok" if db_ok else "error",
-            "queue_backend": queue_backend,
-            "queue_ok": queue_ok,
-            "storage_backend": storage_backend,
-            "storage_ok": storage_ok,
-            "libreoffice_available": is_libreoffice_available(),
-            "mermaid_cli_available": is_mermaid_cli_available(),
-            "tesseract_available": resolve_tesseract_cmd() is not None,
-            "ocr_languages": [l for l in get_available_tesseract_languages() if l != "osd"],
-            "ollama_enabled": bool(settings.OLLAMA_ENABLED),
-            "openrouter_enabled": bool(settings.OPENROUTER_ENABLED),
-        },
+        payload,
         status=200 if (overall_ok or not strict_mode) else 503,
     )
 

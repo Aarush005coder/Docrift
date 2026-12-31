@@ -37,9 +37,14 @@ env = environ.Env(
     BREVO_SMTP_KEY=(str, ""),
     BREVO_API_KEY=(str, ""),
     BREVO_API_BASE_URL=(str, "https://api.brevo.com/v3"),
+    BREVO_SENDER_EMAIL=(str, ""),
+    BREVO_FROM_EMAIL=(str, ""),
+    BREVO_SENDER_NAME=(str, ""),
+    EMAIL_HOST_USER=(str, ""),
+    EMAIL_HOST_PASSWORD=(str, ""),
     EMAIL_TRANSPORT=(str, "auto"),
     DEFAULT_FROM_EMAIL=(str, ""),
-    DEFAULT_FROM_NAME=(str, "Docrift"),
+    DEFAULT_FROM_NAME=(str, ""),
     ASYNC_EXECUTION_MODE=(str, ""),
     ASYNC_STALE_JOB_SECONDS=(int, 300),
 )
@@ -236,15 +241,44 @@ OLLAMA_BASE_URL = env("OLLAMA_BASE_URL")
 OLLAMA_MODEL = env("OLLAMA_MODEL")
 
 # Email Transport: 'auto' (prefers Brevo HTTPS API if BREVO_API_KEY is set, else SMTP), 'brevo_api', or 'smtp'
-EMAIL_TRANSPORT = env("EMAIL_TRANSPORT").strip().lower() or "auto"
-BREVO_API_KEY = env("BREVO_API_KEY").strip()
-BREVO_API_BASE_URL = env("BREVO_API_BASE_URL").strip().rstrip("/") or "https://api.brevo.com/v3"
-BREVO_SMTP_HOST = env("BREVO_SMTP_HOST")
+def _clean_env_str(value: str) -> str:
+    """Strip whitespace and matching surrounding single/double quotes from env values."""
+    cleaned = str(value or "").strip()
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {'"', "'"}:
+        cleaned = cleaned[1:-1].strip()
+    return cleaned
+
+
+from email.utils import parseaddr as _parse_email_addr
+
+EMAIL_TRANSPORT = _clean_env_str(env("EMAIL_TRANSPORT")).lower() or "auto"
+BREVO_API_KEY = _clean_env_str(env("BREVO_API_KEY"))
+BREVO_API_BASE_URL = _clean_env_str(env("BREVO_API_BASE_URL")).rstrip("/") or "https://api.brevo.com/v3"
+BREVO_SMTP_HOST = _clean_env_str(env("BREVO_SMTP_HOST"))
 BREVO_SMTP_PORT = env("BREVO_SMTP_PORT")
-BREVO_SMTP_LOGIN = env("BREVO_SMTP_LOGIN")
-BREVO_SMTP_KEY = env("BREVO_SMTP_KEY")
-DEFAULT_FROM_NAME = env("DEFAULT_FROM_NAME")
-_raw_from_email = env("DEFAULT_FROM_EMAIL")
+_raw_email_host_user = _clean_env_str(env("EMAIL_HOST_USER"))
+_raw_email_host_password = _clean_env_str(env("EMAIL_HOST_PASSWORD"))
+BREVO_SMTP_LOGIN = _clean_env_str(env("BREVO_SMTP_LOGIN")) or _raw_email_host_user
+BREVO_SMTP_KEY = _clean_env_str(env("BREVO_SMTP_KEY")) or _raw_email_host_password
+_raw_brevo_sender_name = _clean_env_str(env("BREVO_SENDER_NAME"))
+_raw_default_from_name = _clean_env_str(env("DEFAULT_FROM_NAME"))
+_host_user_sender = (
+    _raw_email_host_user
+    if ("@" in _raw_email_host_user and not _raw_email_host_user.lower().endswith("@smtp-brevo.com"))
+    else ""
+)
+_raw_from_candidate = (
+    _clean_env_str(env("DEFAULT_FROM_EMAIL"))
+    or _clean_env_str(env("BREVO_SENDER_EMAIL"))
+    or _clean_env_str(env("BREVO_FROM_EMAIL"))
+    or _host_user_sender
+)
+_parsed_from_name, _parsed_from_addr = _parse_email_addr(_raw_from_candidate)
+_raw_from_email = (_parsed_from_addr or _raw_from_candidate).strip()
+DEFAULT_FROM_NAME = _raw_default_from_name or _raw_brevo_sender_name or _parsed_from_name.strip() or "Docrift"
+BREVO_SENDER_NAME = _raw_brevo_sender_name or DEFAULT_FROM_NAME
+BREVO_SENDER_EMAIL = _clean_env_str(env("BREVO_SENDER_EMAIL"))
+BREVO_FROM_EMAIL = _clean_env_str(env("BREVO_FROM_EMAIL"))
 DEFAULT_FROM_EMAIL = (
     f"{DEFAULT_FROM_NAME} <{_raw_from_email}>" if _raw_from_email and "<" not in _raw_from_email else _raw_from_email
 )

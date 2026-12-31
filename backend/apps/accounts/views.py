@@ -24,6 +24,7 @@ from apps.accounts.otp_service import (
     OTP_TTL_SECONDS,
     RESEND_COOLDOWN_SECONDS,
     enforce_send_rate_limits,
+    ensure_email_transport_configured,
     extract_client_ip,
     issue_and_send_otp,
     mask_email,
@@ -443,19 +444,8 @@ class PasswordResetView(APIView):
         email = str(serializer.validated_data["email"]).strip().lower()
         client_ip = extract_client_ip(request._request)
 
-        # Fail loudly only if Brevo SMTP itself is unconfigured (never fake successful delivery)
-        backend_path = str(getattr(settings, "EMAIL_BACKEND", "") or "")
-        use_locmem = backend_path.endswith("locmem.EmailBackend") and getattr(settings, "TESTING", False)
-        if not use_locmem and (
-            not str(getattr(settings, "BREVO_SMTP_LOGIN", "") or "").strip()
-            or not str(getattr(settings, "BREVO_SMTP_KEY", "") or "").strip()
-            or not str(getattr(settings, "RAW_FROM_EMAIL", "") or "").strip()
-        ):
-            raise DocuPolishError(
-                "Email delivery via Brevo SMTP is not configured on the server.",
-                code="smtp_not_configured",
-                status_code=503,
-            )
+        # Fail loudly only if active email transport itself is unconfigured (never fake successful delivery)
+        ensure_email_transport_configured()
 
         enforce_send_rate_limits(
             email=email,

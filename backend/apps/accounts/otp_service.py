@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import html
 import logging
+import re
 import secrets
 import smtplib
 import time
 from datetime import timedelta
-from email.utils import formataddr
+from email.utils import formataddr, parseaddr
+from typing import Any
 
 import httpx
 from django.conf import settings
@@ -150,11 +152,129 @@ def _build_otp_email_bodies(
     return subject, plain_text, html_body
 
 
+def _clean_config_str(value: object) -> str:
+    """Strip whitespace and accidental matching surrounding quotes from config strings."""
+    cleaned = str(value or "").strip()
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {'"', "'"}:
+        cleaned = cleaned[1:-1].strip()
+    return cleaned
+
+
+def _get_brevo_sender_settings() -> tuple[str, str]:
+    """Return cleaned (sender_email, sender_name) honoring DEFAULT_FROM_*, BREVO_SENDER_*, and safe EMAIL_HOST_USER."""
+    email_host_user = _clean_config_str(getattr(settings, "EMAIL_HOST_USER", ""))
+    host_user_sender = (
+        email_host_user
+        if ("@" in email_host_user and not email_host_user.lower().endswith("@smtp-brevo.com"))
+        else ""
+    )
+    raw_from = (
+        _clean_config_str(getattr(settings, "RAW_FROM_EMAIL", ""))
+        or _clean_config_str(getattr(settings, "BREVO_SENDER_EMAIL", ""))
+        or _clean_config_str(getattr(settings, "BREVO_FROM_EMAIL", ""))
+    )
+    if not raw_from:
+        candidate = _clean_config_str(getattr(settings, "DEFAULT_FROM_EMAIL", "")) or host_user_sender
+        if candidate:
+            _, parsed_addr = parseaddr(candidate)
+            raw_from = (parsed_addr or candidate).strip()
+    from_name = (
+        _clean_config_str(getattr(settings, "DEFAULT_FROM_NAME", ""))
+        or _clean_config_str(getattr(settings, "BREVO_SENDER_NAME", ""))
+        or "Docrift"
+    )
+    return raw_from, from_name
+
+
+def get_email_config_diagnostics(transport: str | None = None) -> dict[str, Any]:
+    """Return presence-only diagnostics for email/Brevo configuration (never exposes secret values or addresses)."""
+    api_key = _clean_config_str(getattr(settings, "BREVO_API_KEY", ""))
+    raw_from, from_name = _get_brevo_sender_settings()
+    smtp_host = _clean_config_str(getattr(settings, "BREVO_SMTP_HOST", ""))
+    smtp_login = _clean_config_str(getattr(settings, "BREVO_SMTP_LOGIN", ""))
+    smtp_key = _clean_config_str(getattr(settings, "BREVO_SMTP_KEY", ""))
+    email_host_user = _clean_config_str(getattr(settings, "EMAIL_HOST_USER", ""))
+
+    try:
+        active_transport = resolve_email_transport(transport)
+    except DocuPolishError:
+        active_transport = "invalid"
+
+    missing_fields: list[str] = []
+    if active_transport == "brevo_api":
+        if not api_key:
+            missing_fields.append("BREVO_API_KEY")
+        if not raw_from:
+            missing_fields.append("DEFAULT_FROM_EMAIL")
+    elif active_transport == "smtp":
+        if not smtp_host:
+            missing_fields.append("BREVO_SMTP_HOST")
+        if not smtp_login:
+            missing_fields.append("BREVO_SMTP_LOGIN")
+        if not smtp_key:
+            missing_fields.append("BREVO_SMTP_KEY")
+        if not raw_from:
+            missing_fields.append("DEFAULT_FROM_EMAIL")
+
+    return {
+        "email_transport": active_transport,
+        "brevo_api_key_present": bool(api_key),
+        "brevo_api_key_is_smtp_key": api_key.startswith("xsmtpsib-"),
+        "default_from_email_present": bool(
+            _clean_config_str(getattr(settings, "DEFAULT_FROM_EMAIL", ""))
+            or _clean_config_str(getattr(settings, "RAW_FROM_EMAIL", ""))
+        ),
+        "brevo_sender_email_present": bool(_clean_config_str(getattr(settings, "BREVO_SENDER_EMAIL", ""))),
+        "brevo_from_email_present": bool(_clean_config_str(getattr(settings, "BREVO_FROM_EMAIL", ""))),
+        "email_host_user_present": bool(email_host_user),
+        "resolved_sender_email_present": bool(raw_from),
+        "default_from_name_present": bool(from_name),
+        "brevo_smtp_login_present": bool(smtp_login),
+        "brevo_smtp_key_present": bool(smtp_key),
+        "brevo_api_configured": bool(api_key and raw_from and not api_key.startswith("xsmtpsib-")),
+        "smtp_configured": bool(smtp_host and smtp_login and smtp_key and raw_from),
+        "email_configured": bool(
+            (active_transport == "brevo_api" and api_key and raw_from and not api_key.startswith("xsmtpsib-"))
+            or (active_transport == "smtp" and smtp_host and smtp_login and smtp_key and raw_from)
+        ),
+        "missing_fields": missing_fields,
+    }
+
+
+def _extract_brevo_error(resp: httpx.Response) -> tuple[str, str]:
+    """Extract safe diagnostic (code, message) from a Brevo JSON error payload without secrets."""
+    try:
+        data = resp.json() if resp.content else {}
+    except ValueError:
+        data = {}
+    if not isinstance(data, dict):
+        return "", ""
+    err_code = str(data.get("code") or "").strip()[:64]
+    raw_msg = " ".join(str(data.get("message") or "").split())
+    err_msg = re.sub(r"x(?:key|smtp)sib-[A-Za-z0-9._-]+", "[REDACTED]", raw_msg)[:160]
+    return err_code, err_msg
+
+
+def _is_brevo_ip_error(brevo_message: str) -> bool:
+    lowered = brevo_message.lower()
+    return (
+        "unrecognised ip" in lowered
+        or "unrecognized ip" in lowered
+        or "unauthorized ip" in lowered
+        or "ip address" in lowered
+    )
+
+
+def _is_brevo_sender_error(brevo_code: str, brevo_message: str) -> bool:
+    combined = f"{brevo_code} {brevo_message}".lower()
+    return "sender" in combined or "not valid from" in combined or "from email" in combined
+
+
 def resolve_email_transport(explicit: str | None = None) -> str:
     """Resolve active transactional email transport ('brevo_api' or 'smtp')."""
-    raw = str(explicit or getattr(settings, "EMAIL_TRANSPORT", "auto") or "auto").strip().lower()
+    raw = _clean_config_str(explicit or getattr(settings, "EMAIL_TRANSPORT", "auto") or "auto").lower()
     if raw == "auto":
-        return "brevo_api" if str(getattr(settings, "BREVO_API_KEY", "") or "").strip() else "smtp"
+        return "brevo_api" if _clean_config_str(getattr(settings, "BREVO_API_KEY", "")) else "smtp"
     if raw in {"brevo_api", "smtp"}:
         return raw
     raise DocuPolishError(
@@ -162,6 +282,174 @@ def resolve_email_transport(explicit: str | None = None) -> str:
         code="email_misconfigured",
         status_code=500,
     )
+
+
+def ensure_email_transport_configured(transport: str | None = None) -> str:
+    """Verify active email transport credentials and sender exist before issuing auth emails."""
+    backend_path = str(getattr(settings, "EMAIL_BACKEND", "") or "")
+    use_locmem = backend_path.endswith("locmem.EmailBackend") and getattr(settings, "TESTING", False)
+    if use_locmem:
+        return "locmem"
+
+    active_transport = resolve_email_transport(transport)
+    raw_from, _ = _get_brevo_sender_settings()
+
+    if active_transport == "brevo_api":
+        api_key = _clean_config_str(getattr(settings, "BREVO_API_KEY", ""))
+        if not api_key or not raw_from:
+            missing = []
+            if not api_key:
+                missing.append("BREVO_API_KEY")
+            if not raw_from:
+                missing.append("DEFAULT_FROM_EMAIL")
+            raise DocuPolishError(
+                f"Email delivery via Brevo HTTPS API is not configured. Missing: {', '.join(missing)}. "
+                "Set BREVO_API_KEY and DEFAULT_FROM_EMAIL.",
+                code="email_not_configured",
+                status_code=503,
+            )
+        return active_transport
+
+    host = _clean_config_str(getattr(settings, "BREVO_SMTP_HOST", ""))
+    smtp_login = _clean_config_str(getattr(settings, "BREVO_SMTP_LOGIN", ""))
+    smtp_key = _clean_config_str(getattr(settings, "BREVO_SMTP_KEY", ""))
+    if not host or not smtp_login or not smtp_key or not raw_from:
+        raise DocuPolishError(
+            "Email delivery via Brevo SMTP is not configured. Please set "
+            "BREVO_SMTP_LOGIN, BREVO_SMTP_KEY, and DEFAULT_FROM_EMAIL (or BREVO_API_KEY).",
+            code="smtp_not_configured",
+            status_code=503,
+        )
+    return active_transport
+
+
+def run_brevo_api_diagnostics(
+    *,
+    client_cls: type[httpx.Client] | None = None,
+) -> dict[str, Any]:
+    """Run safe Brevo v3 connectivity and sender verification diagnostics without exposing secrets."""
+    api_key = _clean_config_str(getattr(settings, "BREVO_API_KEY", ""))
+    base_url = (
+        _clean_config_str(getattr(settings, "BREVO_API_BASE_URL", "https://api.brevo.com/v3")).rstrip("/")
+        or "https://api.brevo.com/v3"
+    )
+    raw_from, from_name = _get_brevo_sender_settings()
+
+    result: dict[str, Any] = {
+        "api_key_configured": bool(api_key),
+        "api_key_is_smtp_key": api_key.startswith("xsmtpsib-"),
+        "sender_email_configured": bool(raw_from),
+        "sender_email": raw_from,
+        "sender_name": from_name,
+        "base_url": base_url,
+        "account_ok": False,
+        "auth_status": "not_configured",
+        "account_status": None,
+        "senders_status": None,
+        "sender_verified": None,
+        "error_code": "",
+        "error_message": "",
+        "warnings": [],
+    }
+
+    if not api_key:
+        result["auth_status"] = "not_configured"
+        result["error_code"] = "email_not_configured"
+        result["error_message"] = "Missing BREVO_API_KEY."
+        return result
+
+    if result["api_key_is_smtp_key"]:
+        result["auth_status"] = "smtp_key_in_api_mode"
+        result["error_code"] = "brevo_smtp_key_in_api_mode"
+        result["error_message"] = (
+            "BREVO_API_KEY starts with 'xsmtpsib-' (SMTP key). Brevo HTTPS API v3 requires a REST API key ('xkeysib-...')."
+        )
+        return result
+
+    http_client_cls = client_cls or httpx.Client
+    headers = {"api-key": api_key, "accept": "application/json"}
+
+    try:
+        with http_client_cls(timeout=15.0) as client:
+            acc = client.get(f"{base_url}/account", headers=headers)
+            result["account_status"] = acc.status_code
+            if acc.status_code != 200:
+                b_code, b_msg = _extract_brevo_error(acc)
+                result["error_code"] = b_code or f"http_{acc.status_code}"
+                if acc.status_code == 401 and _is_brevo_ip_error(b_msg):
+                    result["auth_status"] = "forbidden_or_ip_restricted"
+                    result["error_message"] = (
+                        f"Brevo blocked server IP ({b_msg}). Update Authorized IPs in Brevo Security settings."
+                    )
+                elif acc.status_code == 401:
+                    result["auth_status"] = "invalid_api_key"
+                    result["error_message"] = (
+                        "Brevo API rejected BREVO_API_KEY (HTTP 401"
+                        + (f": {b_msg}" if b_msg else "")
+                        + ")."
+                    )
+                elif acc.status_code == 403:
+                    result["auth_status"] = "forbidden_or_ip_restricted"
+                    result["error_message"] = (
+                        "Brevo API access forbidden or IP restricted (HTTP 403"
+                        + (f": {b_msg}" if b_msg else "")
+                        + ")."
+                    )
+                else:
+                    result["auth_status"] = "service_error"
+                    result["error_message"] = (
+                        f"Brevo /account check failed (HTTP {acc.status_code}"
+                        + (f": {b_msg}" if b_msg else "")
+                        + ")."
+                    )
+                return result
+
+            result["account_ok"] = True
+            result["auth_status"] = "ok"
+
+            if not raw_from:
+                result["warnings"].append("Sender email is missing (set DEFAULT_FROM_EMAIL or BREVO_SENDER_EMAIL).")
+                return result
+
+            senders_resp = client.get(f"{base_url}/senders", headers=headers)
+            result["senders_status"] = senders_resp.status_code
+            if senders_resp.status_code == 200:
+                try:
+                    senders_payload = senders_resp.json() if senders_resp.content else {}
+                except ValueError:
+                    senders_payload = {}
+                senders_list = senders_payload.get("senders") if isinstance(senders_payload, dict) else None
+                if isinstance(senders_list, list):
+                    matched = [
+                        item
+                        for item in senders_list
+                        if isinstance(item, dict) and str(item.get("email") or "").strip().lower() == raw_from.lower()
+                    ]
+                    if not matched:
+                        result["sender_verified"] = False
+                        result["warnings"].append(
+                            f"Configured sender '{raw_from}' was not found in Brevo /v3/senders."
+                        )
+                    elif any(bool(item.get("active")) for item in matched):
+                        result["sender_verified"] = True
+                    else:
+                        result["sender_verified"] = False
+                        result["warnings"].append(
+                            f"Configured sender '{raw_from}' exists in Brevo but is not active/verified."
+                        )
+            else:
+                _, s_msg = _extract_brevo_error(senders_resp)
+                result["warnings"].append(
+                    f"Unable to inspect Brevo /v3/senders (HTTP {senders_resp.status_code}"
+                    + (f": {s_msg}" if s_msg else "")
+                    + ")."
+                )
+    except (httpx.TimeoutException, httpx.TransportError) as exc:
+        result["auth_status"] = "network_error"
+        result["error_code"] = type(exc).__name__
+        result["error_message"] = f"Network error contacting Brevo API ({type(exc).__name__})."
+
+    return result
 
 
 def _send_via_brevo_api(
@@ -174,16 +462,39 @@ def _send_via_brevo_api(
     idempotency_key: str = "",
 ) -> str:
     """Send transactional email via Brevo v3 HTTPS API (port 443) with bounded transient retries."""
-    api_key = str(getattr(settings, "BREVO_API_KEY", "") or "").strip()
-    base_url = str(getattr(settings, "BREVO_API_BASE_URL", "https://api.brevo.com/v3") or "https://api.brevo.com/v3").rstrip("/")
-    raw_from = str(getattr(settings, "RAW_FROM_EMAIL", "") or "").strip()
-    from_name = str(getattr(settings, "DEFAULT_FROM_NAME", "Docrift") or "Docrift").strip()
+    api_key = _clean_config_str(getattr(settings, "BREVO_API_KEY", ""))
+    base_url = (
+        _clean_config_str(getattr(settings, "BREVO_API_BASE_URL", "https://api.brevo.com/v3")).rstrip("/")
+        or "https://api.brevo.com/v3"
+    )
+    raw_from, from_name = _get_brevo_sender_settings()
 
     if not api_key or not raw_from:
+        diag = get_email_config_diagnostics("brevo_api")
+        logger.warning(
+            "Brevo HTTPS API configuration missing "
+            "(brevo_api_key_present=%s default_from_email_present=%s brevo_sender_email_present=%s resolved_sender_email_present=%s)",
+            diag["brevo_api_key_present"],
+            diag["default_from_email_present"],
+            diag["brevo_sender_email_present"],
+            diag["resolved_sender_email_present"],
+        )
         raise DocuPolishError(
-            "Email delivery via Brevo HTTPS API is not configured. Set BREVO_API_KEY and DEFAULT_FROM_EMAIL.",
+            f"Email delivery via Brevo HTTPS API is not configured. Missing: {', '.join(diag['missing_fields'])}. "
+            "Set BREVO_API_KEY and DEFAULT_FROM_EMAIL.",
             code="email_not_configured",
             status_code=503,
+        )
+
+    if api_key.startswith("xsmtpsib-"):
+        logger.warning(
+            "Brevo HTTPS API rejected local config: BREVO_API_KEY has SMTP key prefix (xsmtpsib-) instead of REST v3 API key"
+        )
+        raise DocuPolishError(
+            "BREVO_API_KEY is configured with an SMTP key instead of a Brevo v3 API key. "
+            "Generate an API Key in Brevo (SMTP & API -> API Keys) and update BREVO_API_KEY.",
+            code="brevo_auth_failed",
+            status_code=502,
         )
 
     payload: dict[str, object] = {
@@ -213,11 +524,17 @@ def _send_via_brevo_api(
                 if attempt < len(retry_delays):
                     time.sleep(retry_delays[attempt])
                     continue
-                logger.warning("Brevo HTTPS API transport error (%s)", type(exc).__name__)
+                logger.warning("Brevo HTTPS API transport error (operation=smtp/email error=%s)", type(exc).__name__)
                 raise DocuPolishError(
                     "Unable to deliver email through Brevo HTTPS API right now. Please try again shortly.",
                     code="email_delivery_failed",
                     status_code=502,
+                    details={
+                        "provider": "brevo",
+                        "operation": "smtp/email",
+                        "category": "network_error",
+                        "error_type": type(exc).__name__,
+                    },
                 ) from exc
 
             if resp.status_code in {200, 201, 202}:
@@ -230,12 +547,72 @@ def _send_via_brevo_api(
                     logger.warning("Brevo HTTPS API returned success without messageId")
                 return message_id
 
-            if resp.status_code in {401, 403}:
-                logger.warning("Brevo HTTPS API authentication failed (status=%s)", resp.status_code)
+            brevo_code, brevo_msg = _extract_brevo_error(resp)
+            base_details: dict[str, Any] = {
+                "provider": "brevo",
+                "operation": "smtp/email",
+                "brevo_status": resp.status_code,
+                "brevo_code": brevo_code,
+                "brevo_message": brevo_msg,
+            }
+
+            if resp.status_code == 401:
+                ip_restricted = _is_brevo_ip_error(brevo_msg)
+                logger.warning(
+                    "Brevo HTTPS API HTTP 401 unauthorized "
+                    "(operation=smtp/email brevo_code=%s brevo_message=%s ip_restricted=%s key_configured=%s sender_configured=%s)",
+                    brevo_code or "none",
+                    brevo_msg or "none",
+                    ip_restricted,
+                    bool(api_key),
+                    bool(raw_from),
+                )
+                if ip_restricted:
+                    raise DocuPolishError(
+                        "Brevo API rejected the server outbound IP (Authorized IPs restriction). Update or disable Authorized IPs in Brevo Security settings.",
+                        code="brevo_auth_failed",
+                        status_code=502,
+                        details={**base_details, "category": "ip_restricted"},
+                    )
                 raise DocuPolishError(
-                    "Brevo API authentication failed. Verify BREVO_API_KEY and authorized sender.",
+                    "Brevo API authentication failed (HTTP 401): BREVO_API_KEY was rejected as invalid or revoked.",
                     code="brevo_auth_failed",
                     status_code=502,
+                    details={**base_details, "category": "invalid_credentials"},
+                )
+
+            if resp.status_code == 403:
+                ip_restricted = _is_brevo_ip_error(brevo_msg)
+                sender_issue = _is_brevo_sender_error(brevo_code, brevo_msg)
+                logger.warning(
+                    "Brevo HTTPS API HTTP 403 forbidden "
+                    "(operation=smtp/email brevo_code=%s brevo_message=%s ip_restricted=%s sender_issue=%s key_configured=%s sender_configured=%s)",
+                    brevo_code or "none",
+                    brevo_msg or "none",
+                    ip_restricted,
+                    sender_issue,
+                    bool(api_key),
+                    bool(raw_from),
+                )
+                if ip_restricted:
+                    raise DocuPolishError(
+                        "Brevo API blocked this server IP (HTTP 403 Authorized IPs). Review Brevo Security -> Authorized IPs.",
+                        code="brevo_auth_failed",
+                        status_code=502,
+                        details={**base_details, "category": "ip_restricted"},
+                    )
+                if sender_issue:
+                    raise DocuPolishError(
+                        "Brevo rejected the configured sender address (HTTP 403). Verify DEFAULT_FROM_EMAIL is an active verified sender in Brevo.",
+                        code="brevo_sender_unauthorized",
+                        status_code=502,
+                        details={**base_details, "category": "unverified_sender"},
+                    )
+                raise DocuPolishError(
+                    "Brevo API permission denied (HTTP 403). Verify the API key has transactional email permissions and account activation.",
+                    code="brevo_permission_denied",
+                    status_code=502,
+                    details={**base_details, "category": "permission_denied"},
                 )
 
             if resp.status_code == 429 or resp.status_code >= 500:
@@ -243,23 +620,48 @@ def _send_via_brevo_api(
                     time.sleep(retry_delays[attempt])
                     continue
                 if resp.status_code == 429:
+                    logger.warning(
+                        "Brevo HTTPS API rate limited (operation=smtp/email brevo_code=%s)",
+                        brevo_code or "none",
+                    )
                     raise DocuPolishError(
                         "Daily or per-minute email sending limit reached. Please try again later.",
                         code="email_rate_limited",
                         status_code=429,
+                        details={**base_details, "category": "rate_limited"},
                     )
-                logger.warning("Brevo HTTPS API server failure after retries (status=%s)", resp.status_code)
+                logger.warning(
+                    "Brevo HTTPS API server failure after retries (operation=smtp/email status=%s brevo_code=%s)",
+                    resp.status_code,
+                    brevo_code or "none",
+                )
                 raise DocuPolishError(
                     "Brevo HTTPS API is temporarily unavailable. Please try again shortly.",
                     code="email_delivery_failed",
                     status_code=502,
+                    details={**base_details, "category": "server_error"},
                 )
 
-            logger.warning("Brevo HTTPS API rejected request (status=%s)", resp.status_code)
+            sender_issue = _is_brevo_sender_error(brevo_code, brevo_msg)
+            logger.warning(
+                "Brevo HTTPS API rejected request (operation=smtp/email status=%s brevo_code=%s brevo_message=%s sender_issue=%s)",
+                resp.status_code,
+                brevo_code or "none",
+                brevo_msg or "none",
+                sender_issue,
+            )
+            if sender_issue:
+                raise DocuPolishError(
+                    "Brevo rejected the sender address in DEFAULT_FROM_EMAIL. Ensure the sender is verified and active in Brevo.",
+                    code="brevo_sender_unauthorized",
+                    status_code=502,
+                    details={**base_details, "category": "unverified_sender"},
+                )
             raise DocuPolishError(
-                "Email could not be accepted by Brevo API. Verify sender address configuration.",
+                "Brevo API rejected the email payload parameters.",
                 code="email_delivery_failed",
                 status_code=502,
+                details={**base_details, "category": "invalid_payload"},
             )
 
     raise DocuPolishError(
@@ -294,12 +696,11 @@ def send_transactional_email(
             idempotency_key=idempotency_key,
         )
 
-    host = str(getattr(settings, "BREVO_SMTP_HOST", "") or "").strip()
+    host = _clean_config_str(getattr(settings, "BREVO_SMTP_HOST", ""))
     port = int(getattr(settings, "BREVO_SMTP_PORT", 587) or 587)
-    smtp_login = str(getattr(settings, "BREVO_SMTP_LOGIN", "") or "").strip()
-    smtp_key = str(getattr(settings, "BREVO_SMTP_KEY", "") or "").strip()
-    raw_from = str(getattr(settings, "RAW_FROM_EMAIL", "") or "").strip()
-    from_name = str(getattr(settings, "DEFAULT_FROM_NAME", "Docrift") or "Docrift").strip()
+    smtp_login = _clean_config_str(getattr(settings, "BREVO_SMTP_LOGIN", ""))
+    smtp_key = _clean_config_str(getattr(settings, "BREVO_SMTP_KEY", ""))
+    raw_from, from_name = _get_brevo_sender_settings()
 
     if not use_locmem and (not host or not smtp_login or not smtp_key or not raw_from):
         raise DocuPolishError(

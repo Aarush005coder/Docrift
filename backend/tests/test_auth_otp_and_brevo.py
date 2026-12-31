@@ -714,3 +714,458 @@ def test_brevo_https_api_delivery_retries_auth_and_rate_limits(settings: Any, mo
     assert res_timeout.json()["code"] == "email_delivery_failed"
     assert len(recorded_posts) == 3
 
+
+@pytest.mark.django_db
+def test_brevo_api_key_validation_sender_fallback_and_diagnostics(settings: Any, monkeypatch: Any, caplog: Any) -> None:
+    import httpx
+    from config.settings import _clean_env_str
+    from apps.accounts.otp_service import run_brevo_api_diagnostics
+
+    assert _clean_env_str('  "xkeysib-quoted"  ') == "xkeysib-quoted"
+    assert _clean_env_str("  'sender@docrift.test' ") == "sender@docrift.test"
+
+    settings.EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+    settings.EMAIL_TRANSPORT = "brevo_api"
+    settings.BREVO_API_KEY = '  "xkeysib-clean-key-secret-value"  '
+    settings.BREVO_API_BASE_URL = "https://api.brevo.com/v3"
+    settings.RAW_FROM_EMAIL = ""
+    settings.DEFAULT_FROM_EMAIL = ""
+    settings.BREVO_SENDER_EMAIL = '"verified@docrift.test"'
+    settings.DEFAULT_FROM_NAME = ""
+    settings.BREVO_SENDER_NAME = '"Docrift Auth"'
+
+    monkeypatch.setattr("apps.accounts.otp_service.time.sleep", lambda _s: None)
+
+    recorded_posts: list[dict[str, Any]] = []
+    sender_rows = [{"email": "verified@docrift.test", "active": True}]
+    account_status = 200
+    account_json: dict[str, Any] = {"email": "owner@docrift.test"}
+    post_responses: list[httpx.Response] = [
+        httpx.Response(201, json={"messageId": "<msg-clean-1@docrift.test>"}),
+    ]
+
+    class _FakeClient:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def __enter__(self) -> "_FakeClient":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def post(self, url: str, *, json: dict[str, Any], headers: dict[str, str]) -> httpx.Response:
+            recorded_posts.append({"url": url, "json": json, "headers": dict(headers)})
+            return post_responses.pop(0)
+
+        def get(self, url: str, *, headers: dict[str, str]) -> httpx.Response:
+            assert headers["api-key"] == "xkeysib-clean-key-secret-value"
+            if url.endswith("/senders"):
+                return httpx.Response(200, json={"senders": sender_rows})
+            return httpx.Response(account_status, json=account_json)
+
+    monkeypatch.setattr("apps.accounts.otp_service.httpx.Client", _FakeClient)
+    monkeypatch.setattr("apps.accounts.management.commands.test_brevo_smtp.httpx.Client", _FakeClient)
+
+    client = APIClient()
+
+    # 1. Quoted key + BREVO_SENDER_EMAIL fallback + Forgot Password works in brevo_api mode even without SMTP creds
+    settings.BREVO_SMTP_LOGIN = ""
+    settings.BREVO_SMTP_KEY = ""
+    user = User.objects.create_user(email="brevo.flow@example.com", password="StrongPassword123!", full_name="Flow User")
+    user.email_verified = True
+    user.is_active = True
+    user.save()
+
+    fp = client.post("/api/auth/forgot-password/", {"email": "brevo.flow@example.com"}, format="json")
+    assert fp.status_code == 202
+    fp_body = fp.json()
+    assert fp_body["masked_email"] == "br***@example.com"
+    assert fp_body["expires_in_seconds"] == 300
+    assert fp_body["resend_cooldown_seconds"] == 30
+    assert fp_body["expires_at"]
+    assert fp_body["resend_available_at"]
+    assert "if an account is registered" in fp_body["message"].lower()
+    assert len(recorded_posts) == 1
+    assert recorded_posts[0]["headers"]["api-key"] == "xkeysib-clean-key-secret-value"
+    assert recorded_posts[0]["json"]["sender"] == {"name": "Docrift Auth", "email": "verified@docrift.test"}
+
+    # Expire/clear the sent password_reset OTP before testing error-path send-otp calls
+    EmailOTP.objects.filter(email="brevo.flow@example.com").update(invalidated_at=timezone.now())
+
+    # 2. Diagnostics verifies /v3/account AND active sender in /v3/senders
+    diag_ok = run_brevo_api_diagnostics()
+    assert diag_ok["account_ok"] is True
+    assert diag_ok["sender_verified"] is True
+    assert diag_ok["sender_email"] == "verified@docrift.test"
+
+    out = io.StringIO()
+    call_command("test_brevo_smtp", transport="brevo_api", stdout=out)
+    assert "Verified active Brevo sender: verified@docrift.test" in out.getvalue()
+    assert "xkeysib-clean-key-secret-value" not in out.getvalue()
+
+    # 3. Unverified sender is flagged clearly in diagnostics
+    sender_rows.clear()
+    sender_rows.append({"email": "verified@docrift.test", "active": False})
+    diag_inactive = run_brevo_api_diagnostics()
+    assert diag_inactive["account_ok"] is True
+    assert diag_inactive["sender_verified"] is False
+    assert any("not active" in w for w in diag_inactive["warnings"])
+
+    # 4. 401 Unrecognised IP error returns accurate actionable message without leaking key in logs
+    recorded_posts.clear()
+    post_responses.append(httpx.Response(401, json={"code": "unauthorized", "message": "Unrecognised IP address 1.2.3.4"}))
+    caplog.clear()
+    resend_res = client.post(
+        "/api/auth/send-otp/",
+        {"email": "brevo.flow@example.com", "purpose": "password_reset"},
+        format="json",
+    )
+    assert resend_res.status_code == 502
+    assert resend_res.json()["code"] == "brevo_auth_failed"
+    assert "Authorized IPs" in resend_res.json()["message"]
+    assert resend_res.json()["details"]["category"] == "ip_restricted"
+    assert resend_res.json()["details"]["brevo_status"] == 401
+    assert "xkeysib-clean-key-secret-value" not in caplog.text
+
+    # 5. 403 sender/permission and 400 payload rejections differentiate cleanly
+    post_responses.append(httpx.Response(403, json={"code": "permission_denied", "message": "Sender not allowed"}))
+    res_403 = client.post(
+        "/api/auth/send-otp/",
+        {"email": "brevo.flow@example.com", "purpose": "password_reset"},
+        format="json",
+    )
+    assert res_403.status_code == 502
+    assert res_403.json()["code"] == "brevo_sender_unauthorized"
+    assert res_403.json()["details"]["category"] == "unverified_sender"
+
+    post_responses.append(httpx.Response(403, json={"code": "permission_denied", "message": "Insufficient API key scopes"}))
+    res_403_perm = client.post(
+        "/api/auth/send-otp/",
+        {"email": "brevo.flow@example.com", "purpose": "password_reset"},
+        format="json",
+    )
+    assert res_403_perm.status_code == 502
+    assert res_403_perm.json()["code"] == "brevo_permission_denied"
+    assert res_403_perm.json()["details"]["category"] == "permission_denied"
+
+    post_responses.append(httpx.Response(400, json={"code": "invalid_parameter", "message": "subject cannot be empty"}))
+    res_400 = client.post(
+        "/api/auth/send-otp/",
+        {"email": "brevo.flow@example.com", "purpose": "password_reset"},
+        format="json",
+    )
+    assert res_400.status_code == 502
+    assert res_400.json()["code"] == "email_delivery_failed"
+    assert res_400.json()["details"]["category"] == "invalid_payload"
+
+    # 6. SMTP key (xsmtpsib-*) mistakenly pasted into BREVO_API_KEY is detected locally without HTTP call
+    settings.BREVO_API_KEY = "xsmtpsib-wrong-key-type-secret"
+    recorded_posts.clear()
+    res_smtp_prefix = client.post(
+        "/api/auth/send-otp/",
+        {"email": "brevo.flow@example.com", "purpose": "password_reset"},
+        format="json",
+    )
+    assert res_smtp_prefix.status_code == 502
+    assert res_smtp_prefix.json()["code"] == "brevo_auth_failed"
+    assert "SMTP key" in res_smtp_prefix.json()["message"]
+    assert len(recorded_posts) == 0
+
+    diag_smtp_key = run_brevo_api_diagnostics()
+    assert diag_smtp_key["account_ok"] is False
+    assert diag_smtp_key["error_code"] == "brevo_smtp_key_in_api_mode"
+
+    # 7. Missing BREVO_API_KEY in explicit brevo_api mode raises email_not_configured (503)
+    settings.BREVO_API_KEY = ""
+    res_missing = client.post("/api/auth/forgot-password/", {"email": "brevo.flow@example.com"}, format="json")
+    assert res_missing.status_code == 503
+    assert res_missing.json()["code"] == "email_not_configured"
+
+
+@pytest.mark.django_db
+def test_brevo_missing_vars_aliases_and_safe_diagnostics(settings: Any, monkeypatch: Any) -> None:
+    import httpx
+    from apps.accounts.otp_service import _get_brevo_sender_settings, get_email_config_diagnostics
+
+    settings.EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+    settings.EMAIL_TRANSPORT = "brevo_api"
+    settings.BREVO_API_BASE_URL = "https://api.brevo.com/v3"
+
+    client = APIClient()
+
+    # 1. Missing BREVO_API_KEY only
+    settings.BREVO_API_KEY = ""
+    settings.RAW_FROM_EMAIL = "sender@docrift.test"
+    settings.DEFAULT_FROM_EMAIL = "Docrift <sender@docrift.test>"
+    settings.BREVO_SENDER_EMAIL = ""
+    settings.BREVO_FROM_EMAIL = ""
+    settings.EMAIL_HOST_USER = ""
+
+    diag_no_key = get_email_config_diagnostics()
+    assert diag_no_key["brevo_api_key_present"] is False
+    assert diag_no_key["resolved_sender_email_present"] is True
+    assert diag_no_key["missing_fields"] == ["BREVO_API_KEY"]
+    assert diag_no_key["email_configured"] is False
+
+    res_no_key = client.post(
+        "/api/auth/register/",
+        {
+            "full_name": "Missing Key",
+            "email": "missingkey@example.com",
+            "password": "StrongPassword123!",
+            "confirm_password": "StrongPassword123!",
+            "accept_terms": True,
+        },
+        format="json",
+    )
+    assert res_no_key.status_code == 503
+    assert res_no_key.json()["code"] == "email_not_configured"
+    assert "BREVO_API_KEY" in res_no_key.json()["message"]
+
+    # 2. Missing sender email only (with BREVO_API_KEY set)
+    settings.BREVO_API_KEY = "xkeysib-secret-never-exposed"
+    settings.RAW_FROM_EMAIL = ""
+    settings.DEFAULT_FROM_EMAIL = ""
+    diag_no_sender = get_email_config_diagnostics()
+    assert diag_no_sender["brevo_api_key_present"] is True
+    assert diag_no_sender["resolved_sender_email_present"] is False
+    assert diag_no_sender["missing_fields"] == ["DEFAULT_FROM_EMAIL"]
+
+    res_no_sender = client.post(
+        "/api/auth/register/",
+        {
+            "full_name": "Missing Sender",
+            "email": "missingsender@example.com",
+            "password": "StrongPassword123!",
+            "confirm_password": "StrongPassword123!",
+            "accept_terms": True,
+        },
+        format="json",
+    )
+    assert res_no_sender.status_code == 503
+    assert res_no_sender.json()["code"] == "email_not_configured"
+    assert "DEFAULT_FROM_EMAIL" in res_no_sender.json()["message"]
+
+    # 3. Missing both BREVO_API_KEY and sender email
+    settings.BREVO_API_KEY = ""
+    diag_both = get_email_config_diagnostics()
+    assert diag_both["missing_fields"] == ["BREVO_API_KEY", "DEFAULT_FROM_EMAIL"]
+
+    # 4. Alias resolution: BREVO_FROM_EMAIL & non-SMTP EMAIL_HOST_USER vs @smtp-brevo.com rejection
+    settings.EMAIL_HOST_USER = "8a1234001@smtp-brevo.com"
+    assert _get_brevo_sender_settings()[0] == ""
+    settings.EMAIL_HOST_USER = "verified@docrift.test"
+    assert _get_brevo_sender_settings()[0] == "verified@docrift.test"
+    settings.BREVO_FROM_EMAIL = "from-alias@docrift.test"
+    assert _get_brevo_sender_settings()[0] == "from-alias@docrift.test"
+
+    # 5. Successful config uses Brevo HTTPS API (not SMTP) and exposes presence-only flags safely
+    settings.BREVO_API_KEY = "xkeysib-secret-never-exposed"
+    settings.RAW_FROM_EMAIL = "sender@docrift.test"
+    settings.DEFAULT_FROM_EMAIL = "Docrift <sender@docrift.test>"
+
+    called_urls: list[str] = []
+
+    class _SuccessClient:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def __enter__(self) -> "_SuccessClient":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def post(self, url: str, *, json: dict[str, Any], headers: dict[str, str]) -> httpx.Response:
+            called_urls.append(url)
+            return httpx.Response(201, json={"messageId": "<ok@docrift.test>"})
+
+    monkeypatch.setattr("apps.accounts.otp_service.httpx.Client", _SuccessClient)
+    monkeypatch.setattr("smtplib.SMTP", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("SMTP must not be used")))
+
+    reg_ok = client.post(
+        "/api/auth/register/",
+        {
+            "full_name": "HTTPS API User",
+            "email": "httpsapi@example.com",
+            "password": "StrongPassword123!",
+            "confirm_password": "StrongPassword123!",
+            "accept_terms": True,
+        },
+        format="json",
+    )
+    assert reg_ok.status_code == 201
+    assert called_urls == ["https://api.brevo.com/v3/smtp/email"]
+
+    health = client.get("/api/health/")
+    assert health.status_code == 200
+    hdata = health.json()
+    assert hdata["email_transport"] == "brevo_api"
+    assert hdata["email_configured"] is True
+    assert hdata["brevo_api_key_set"] is True
+    assert hdata["default_from_email_set"] is True
+    assert "xkeysib-secret-never-exposed" not in str(hdata)
+    assert "sender@docrift.test" not in str(hdata)
+
+    out = io.StringIO()
+    call_command("check_production_readiness", profile="free", stdout=out)
+    diag_txt = out.getvalue()
+    assert "BREVO_API_KEY Set       : True" in diag_txt
+    assert "DEFAULT_FROM_EMAIL Set  : True" in diag_txt
+    assert "xkeysib-secret-never-exposed" not in diag_txt
+    assert "sender@docrift.test" not in diag_txt
+
+
+@pytest.mark.django_db
+def test_health_brevo_auth_diagnostic_and_full_registration_otp_verification(settings: Any, monkeypatch: Any) -> None:
+    import httpx
+    import re
+    from apps.accounts.otp_service import run_brevo_api_diagnostics
+
+    settings.EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+    settings.EMAIL_TRANSPORT = "brevo_api"
+    settings.BREVO_API_BASE_URL = "https://api.brevo.com/v3"
+    settings.RAW_FROM_EMAIL = "noreply@docrift.test"
+    settings.DEFAULT_FROM_EMAIL = "Docrift <noreply@docrift.test>"
+    settings.DEFAULT_FROM_NAME = "Docrift"
+
+    client = APIClient()
+
+    # 1. Public /api/health/ exposes only non-secret config booleans and never runs live Brevo diagnostics publicly
+    settings.BREVO_API_KEY = ""
+    h_missing = client.get("/api/health/?check_brevo=1")
+    assert h_missing.status_code == 200
+    assert h_missing.json()["email_configured"] is False
+    assert h_missing.json()["brevo_api_key_set"] is False
+    assert h_missing.json()["default_from_email_set"] is True
+    assert "brevo_auth_status" not in h_missing.json()
+    assert "brevo_sender_verified" not in h_missing.json()
+
+    diag_missing = run_brevo_api_diagnostics()
+    assert diag_missing["account_ok"] is False
+    assert diag_missing["auth_status"] == "not_configured"
+
+    # 2. Internal /v3/account + /v3/senders diagnostic handles 200, /senders 403, 401 invalid key, 403 restriction, 503 error, and network timeout
+    settings.BREVO_API_KEY = "xkeysib-health-secret-key"
+    get_outcomes: list[Any] = [
+        httpx.Response(200, json={"email": "owner@docrift.test"}),
+        httpx.Response(200, json={"senders": [{"email": "noreply@docrift.test", "active": True}]}),
+        httpx.Response(200, json={"email": "owner@docrift.test"}),
+        httpx.Response(403, json={"code": "permission_denied", "message": "Sender API not permitted"}),
+        httpx.Response(401, json={"code": "unauthorized", "message": "Key not found"}),
+        httpx.Response(403, json={"code": "permission_denied", "message": "IP restricted"}),
+        httpx.Response(503, json={"message": "upstream maintenance"}),
+        httpx.ConnectError("DNS lookup failed"),
+    ]
+    post_outcomes: list[Any] = [
+        httpx.Response(201, json={"messageId": "<reg-otp-1@docrift.test>"}),
+        httpx.Response(403, json={"code": "permission_denied", "message": "Sender not authorized"}),
+    ]
+    sent_payloads: list[dict[str, Any]] = []
+
+    class _HealthAndOtpClient:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def __enter__(self) -> "_HealthAndOtpClient":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def get(self, url: str, *, headers: dict[str, str]) -> httpx.Response:
+            assert headers["api-key"] == "xkeysib-health-secret-key"
+            nxt = get_outcomes.pop(0)
+            if isinstance(nxt, Exception):
+                raise nxt
+            return nxt
+
+        def post(self, url: str, *, json: dict[str, Any], headers: dict[str, str]) -> httpx.Response:
+            sent_payloads.append({"url": url, "json": json, "headers": dict(headers)})
+            nxt = post_outcomes.pop(0)
+            if isinstance(nxt, Exception):
+                raise nxt
+            return nxt
+
+    monkeypatch.setattr("apps.accounts.otp_service.httpx.Client", _HealthAndOtpClient)
+
+    # Health endpoint remains non-secret & does not invoke external get_outcomes
+    h_configured = client.get("/api/health/?check_brevo=1")
+    assert h_configured.status_code == 200
+    assert h_configured.json()["email_configured"] is True
+    assert h_configured.json()["brevo_api_key_set"] is True
+    assert "brevo_auth_status" not in h_configured.json()
+    assert len(get_outcomes) == 8
+
+    for expected_ok, expected_status, expected_http, expected_sender in (
+        (True, "ok", 200, True),
+        (True, "ok", 200, None),
+        (False, "invalid_api_key", 401, None),
+        (False, "forbidden_or_ip_restricted", 403, None),
+        (False, "service_error", 503, None),
+        (False, "network_error", None, None),
+    ):
+        diag = run_brevo_api_diagnostics()
+        assert diag["account_ok"] is expected_ok
+        assert diag["auth_status"] == expected_status
+        assert diag["account_status"] == expected_http
+        assert diag["sender_verified"] is expected_sender
+
+    # 3. Full registration -> Brevo HTTPS API payload + OTP verification activates account
+    reg = client.post(
+        "/api/auth/register/",
+        {
+            "full_name": "End To End User",
+            "email": "e2ebrevo@example.com",
+            "password": "StrongPassword123!",
+            "confirm_password": "StrongPassword123!",
+            "accept_terms": True,
+        },
+        format="json",
+    )
+    assert reg.status_code == 201
+    assert reg.json()["requires_verification"] is True
+    assert len(sent_payloads) == 1
+    assert sent_payloads[0]["url"] == "https://api.brevo.com/v3/smtp/email"
+    assert sent_payloads[0]["headers"]["api-key"] == "xkeysib-health-secret-key"
+    assert sent_payloads[0]["json"]["sender"] == {"name": "Docrift", "email": "noreply@docrift.test"}
+    assert sent_payloads[0]["json"]["to"] == [{"email": "e2ebrevo@example.com", "name": "End To End User"}]
+
+    match = re.search(r"Your 6-digit verification code:\s*(\d{6})", str(sent_payloads[0]["json"]["textContent"]))
+    assert match is not None
+    otp_code = match.group(1)
+
+    user_before = User.objects.get(email="e2ebrevo@example.com")
+    assert user_before.is_active is False
+    assert user_before.email_verified is False
+
+    verify = client.post(
+        "/api/auth/verify-otp/",
+        {"email": "e2ebrevo@example.com", "otp": otp_code, "purpose": "register"},
+        format="json",
+    )
+    assert verify.status_code == 200
+    assert verify.json()["verified"] is True
+
+    user_after = User.objects.get(email="e2ebrevo@example.com")
+    assert user_after.is_active is True
+    assert user_after.email_verified is True
+
+    # 4. Registration fails cleanly on Brevo 403 sender authorization error without leaving user active
+    reg_fail = client.post(
+        "/api/auth/register/",
+        {
+            "full_name": "Blocked Sender User",
+            "email": "blockedreg@example.com",
+            "password": "StrongPassword123!",
+            "confirm_password": "StrongPassword123!",
+            "accept_terms": True,
+        },
+        format="json",
+    )
+    assert reg_fail.status_code == 502
+    assert reg_fail.json()["code"] == "brevo_sender_unauthorized"
+    assert reg_fail.json()["details"]["category"] == "unverified_sender"
+    assert not User.objects.filter(email="blockedreg@example.com").exists()
+

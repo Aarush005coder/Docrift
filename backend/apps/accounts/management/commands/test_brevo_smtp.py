@@ -9,7 +9,13 @@ import httpx
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandParser
 
-from apps.accounts.otp_service import resolve_email_transport, send_transactional_email
+from apps.accounts.otp_service import (
+    _clean_config_str,
+    _get_brevo_sender_settings,
+    resolve_email_transport,
+    run_brevo_api_diagnostics,
+    send_transactional_email,
+)
 from config.exceptions import DocuPolishError
 
 
@@ -39,14 +45,13 @@ class Command(BaseCommand):
             self.stderr.write(self.style.ERROR(exc.user_message))
             raise SystemExit(1) from exc
 
-        raw_from = str(getattr(settings, "RAW_FROM_EMAIL", "") or "").strip()
+        raw_from, _ = _get_brevo_sender_settings()
         recipient = str(options.get("to") or "").strip()
-        api_key = str(getattr(settings, "BREVO_API_KEY", "") or "").strip()
-        base_url = str(getattr(settings, "BREVO_API_BASE_URL", "https://api.brevo.com/v3") or "https://api.brevo.com/v3").rstrip("/")
-        host = str(getattr(settings, "BREVO_SMTP_HOST", "") or "").strip()
+        api_key = _clean_config_str(getattr(settings, "BREVO_API_KEY", ""))
+        host = _clean_config_str(getattr(settings, "BREVO_SMTP_HOST", ""))
         port = int(getattr(settings, "BREVO_SMTP_PORT", 587) or 587)
-        login_user = str(getattr(settings, "BREVO_SMTP_LOGIN", "") or "").strip()
-        smtp_key = str(getattr(settings, "BREVO_SMTP_KEY", "") or "").strip()
+        login_user = _clean_config_str(getattr(settings, "BREVO_SMTP_LOGIN", ""))
+        smtp_key = _clean_config_str(getattr(settings, "BREVO_SMTP_KEY", ""))
 
         self.stdout.write(f"EMAIL_TRANSPORT   : {active_transport}")
         self.stdout.write(f"BREVO_API_KEY     : {'<CONFIGURED>' if api_key else '<MISSING>'}")
@@ -56,22 +61,39 @@ class Command(BaseCommand):
         self.stdout.write(f"DEFAULT_FROM_EMAIL: {raw_from or '<MISSING>'}")
 
         if active_transport == "brevo_api":
-            if not api_key or not raw_from:
+            diag = run_brevo_api_diagnostics(client_cls=httpx.Client)
+            self.stdout.write(f"BREVO_SENDER_EMAIL: {diag.get('sender_email') or '<MISSING>'}")
+            if not diag["api_key_configured"] or not diag["sender_email_configured"]:
                 self.stderr.write(
                     self.style.ERROR(
-                        "Missing Brevo HTTPS API settings. Set BREVO_API_KEY and DEFAULT_FROM_EMAIL."
+                        "Missing Brevo HTTPS API settings. Set BREVO_API_KEY and DEFAULT_FROM_EMAIL (or BREVO_SENDER_EMAIL)."
                     )
                 )
                 raise SystemExit(1)
-            try:
-                with httpx.Client(timeout=15.0) as client:
-                    acc = client.get(f"{base_url}/account", headers={"api-key": api_key, "accept": "application/json"})
-                if acc.status_code != 200:
-                    self.stderr.write(
-                        self.style.ERROR(f"Brevo HTTPS API account check failed (status={acc.status_code}).")
+            if not diag["account_ok"]:
+                self.stderr.write(
+                    self.style.ERROR(
+                        f"Brevo HTTPS API diagnostic failed (auth_status={diag.get('auth_status')}, "
+                        f"http_status={diag.get('account_status')}, code={diag.get('error_code') or 'unknown'}): "
+                        f"{diag.get('error_message') or 'Authentication failed.'}"
                     )
-                    raise SystemExit(1)
-                self.stdout.write(self.style.SUCCESS("Brevo HTTPS API authentication succeeded."))
+                )
+                raise SystemExit(1)
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Brevo HTTPS API authentication succeeded (/v3/account, HTTP {diag.get('account_status')})."
+                )
+            )
+            if diag.get("sender_verified") is True:
+                self.stdout.write(self.style.SUCCESS(f"Verified active Brevo sender: {diag.get('sender_email')}."))
+            elif diag.get("sender_verified") is False:
+                for warning in diag.get("warnings") or []:
+                    self.stderr.write(self.style.WARNING(warning))
+            else:
+                for warning in diag.get("warnings") or []:
+                    self.stderr.write(self.style.WARNING(warning))
+
+            try:
                 if recipient:
                     msg_id = send_transactional_email(
                         recipient_email=recipient,
